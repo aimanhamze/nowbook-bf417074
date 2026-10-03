@@ -59,7 +59,11 @@ export interface CustomerPackageRow {
   id: string;
   customer_id: string;
   provider_id: string;
-  template_id: string;
+  /** NULL once the template is deleted -- see template_name. */
+  template_id: string | null;
+  /** Snapshot of the template's name, kept so a package can name itself
+   *  after its template is gone. */
+  template_name: string | null;
   entries_remaining: number;
   total_entries: number;
   status: PackageStatus;

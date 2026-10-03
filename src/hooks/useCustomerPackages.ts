@@ -76,7 +76,9 @@ export function useCustomerPackages() {
           ...p,
           customer_name: customer?.display_name ?? null,
           customer_phone: customer?.phone ?? null,
-          template_name: templateMap.get(p.template_id) ?? null,
+          // Snapshot first: template_id is NULL once its template is deleted,
+          // and the snapshot is what lets the package still name itself.
+          template_name: p.template_name ?? (p.template_id ? templateMap.get(p.template_id) ?? null : null),
           is_past_expiry:
             p.expires_at != null && new Date(p.expires_at).getTime() < now,
         };
@@ -149,7 +151,7 @@ export function useAssignablePackages(customerId: string | null) {
           ...p,
           customer_name: null,
           customer_phone: null,
-          template_name: templateMap.get(p.template_id) ?? null,
+          template_name: p.template_name ?? (p.template_id ? templateMap.get(p.template_id) ?? null : null),
           is_past_expiry:
             p.expires_at != null && new Date(p.expires_at).getTime() < now,
         }))

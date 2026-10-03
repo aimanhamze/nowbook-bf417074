@@ -83,6 +83,16 @@ export function PackagesTab() {
   // One row per CUSTOMER, not per package. Someone who has bought, spent and
   // re-bought would otherwise fill the list with their own history. The rule
   // lives in lib/packageSelection so the customers page badge agrees with it.
+  // A template can be deleted once nothing LIVE depends on it. Cancelled,
+  // exhausted and expired packages keep their own snapshot of the name, so
+  // removing the template costs them nothing.
+  const templatesWithLivePackages = new Set(
+    customerPackages
+      .filter((p) => p.status === "active" || p.status === "pending_activation")
+      .map((p) => p.template_id)
+      .filter(Boolean) as string[],
+  );
+
   const byCustomer = groupPackagesByCustomerKey(customerPackages);
   const customerRows = [...byCustomer.entries()].map(([key, all]) => ({
     key,
@@ -253,7 +263,13 @@ export function PackagesTab() {
                       </button>
                       <button
                         onClick={() => setPendingDeleteId(tpl.id)}
-                        className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                        disabled={templatesWithLivePackages.has(tpl.id)}
+                        title={
+                          templatesWithLivePackages.has(tpl.id)
+                            ? t("hasLivePackagesShort")
+                            : t("deleteAction")
+                        }
+                        className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
                         aria-label={t("deleteAction")}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -659,7 +675,7 @@ export function PackagesTab() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("deletePackageTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("deletePackageDesc")}</AlertDialogDescription>
+            <AlertDialogDescription>{t("deletePackageDescV2")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>

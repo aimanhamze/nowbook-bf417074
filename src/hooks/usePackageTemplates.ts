@@ -73,22 +73,28 @@ export function usePackageTemplates() {
   });
 
   /**
-   * Hard DELETE, but only when nothing depends on the template.
+   * Hard DELETE, blocked only by packages that are still LIVE.
    *
-   * customer_packages.template_id is a plain FK with no ON DELETE action, so
-   * the database would reject a delete that orphans a sold package anyway.
-   * Checking first turns that raw FK violation into a message the provider can
-   * act on, and covers the softer case too: a package that is exhausted or
-   * expired still needs its template row to render its name in history.
+   * A template with nothing but cancelled, exhausted or expired packages can
+   * go: 20260913000002 snapshots the template name onto customer_packages and
+   * made template_id nullable with ON DELETE SET NULL, so removing the
+   * template severs the link and leaves every package and ledger row intact
+   * and still able to name itself.
+   *
+   * What must NOT be deleted is a template somebody is currently relying on --
+   * an active package they can still spend, or a pending one awaiting the
+   * provider's activation. Those get cancelled first, deliberately, because
+   * package_cancel also stops the customer's future bookings and tells them.
    */
   const deleteTemplate = useMutation({
     mutationFn: async (id: string) => {
-      const { data: inUse, error: checkErr } = await pkgFrom("customer_packages")
+      const { data: live, error: checkErr } = await pkgFrom("customer_packages")
         .select("id")
         .eq("template_id", id)
+        .in("status", ["active", "pending_activation"])
         .limit(1);
       if (checkErr) throw checkErr;
-      if (inUse && inUse.length > 0) throw new Error("TEMPLATE_IN_USE");
+      if (live && live.length > 0) throw new Error("TEMPLATE_HAS_LIVE_PACKAGES");
 
       const { error } = await pkgFrom("package_templates").delete().eq("id", id);
       if (error) throw error;
