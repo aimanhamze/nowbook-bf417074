@@ -13,6 +13,8 @@
 //            this branch is the same person — shown once, under the account
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { looksLikeEmail } from "./customerLabel";
+
 /** One customer as provider_customers() returns it. New keys are optional:
  *  the function before 20261130000001 does not send them. */
 export interface CustomerRow {
@@ -142,4 +144,43 @@ export function sortCustomers<T extends CustomerFacts>(customers: T[], sort: Cus
     if (sort === "value") return b.bookedValue - a.bookedValue || tie(a, b);
     return (b.lastPastVisit ?? "").localeCompare(a.lastPastVisit ?? "") || tie(a, b);
   });
+}
+
+/**
+ * The name on a row of the customers page (and the client card).
+ *
+ * profiles.display_name can hold the account's EMAIL (see lib/customerLabel).
+ * This page is provider-only, so instead of hiding such a customer behind
+ * "Customer" it shows the part before the @ — enough to tell two of them
+ * apart, without printing an address as if it were a name.
+ *   a real name              → the name
+ *   an email                 → the part before the @        (placeholder)
+ *   nothing usable           → the translated fallback      (placeholder)
+ * `placeholder` tells the row to draw the person icon instead of an initial.
+ *
+ * PAGE-ONLY: every other screen keeps lib/customerLabel's rule.
+ */
+export function listName(
+  name: string | null | undefined,
+  fallback: string,
+): { text: string; placeholder: boolean } {
+  const n = name?.trim() ?? "";
+  if (!n) return { text: fallback, placeholder: true };
+  if (!looksLikeEmail(n)) return { text: n, placeholder: false };
+  const local = n.slice(0, n.indexOf("@")).trim();
+  return { text: local || fallback, placeholder: true };
+}
+
+export type RowBadge = { kind: "next"; date: string } | { kind: "new" } | null;
+
+/**
+ * The ONE badge a row may carry, by priority:
+ *   1. a booking ahead        → "next", with its date
+ *   2. otherwise a new customer (first visit in the last 30 days) → "new"
+ *   3. otherwise nothing
+ */
+export function rowBadge(c: CustomerFacts, todayStr: string): RowBadge {
+  if (c.nextBooking) return { kind: "next", date: c.nextBooking };
+  if (isNewCustomer(c, todayStr)) return { kind: "new" };
+  return null;
 }

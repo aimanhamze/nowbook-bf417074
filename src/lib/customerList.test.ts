@@ -5,7 +5,9 @@ import {
   isLapsedCustomer,
   isNewCustomer,
   isRegularCustomer,
+  listName,
   matchesFilter,
+  rowBadge,
   sortCustomers,
   type CustomerFacts,
   type CustomerRow,
@@ -158,5 +160,40 @@ describe("sortCustomers", () => {
     const input = [x, y, z];
     expect(sortCustomers(input, "lastVisit").map((k) => k.name)).toEqual(["Mor", "Amir", "Zed"]);
     expect(input.map((k) => k.name)).toEqual(["Zed", "Amir", "Mor"]);
+  });
+});
+
+describe("rowBadge — at most one, by priority", () => {
+  it("a booking ahead wins, with its date — even for a new customer", () => {
+    const c = facts({ firstVisit: "2026-11-20", lastPastVisit: "2026-11-20", nextBooking: "2026-12-04" });
+    expect(rowBadge(c, TODAY)).toEqual({ kind: "next", date: "2026-12-04" });
+  });
+  it("a booking ahead with no visit yet is still 'next'", () => {
+    const c = facts({ visits: 0, firstVisit: null, lastPastVisit: null, nextBooking: "2026-12-01" });
+    expect(rowBadge(c, TODAY)).toEqual({ kind: "next", date: "2026-12-01" });
+  });
+  it("otherwise 'new' when the first visit was in the last 30 days", () => {
+    expect(rowBadge(facts({ firstVisit: "2026-10-31" }), TODAY)).toEqual({ kind: "new" });
+    expect(rowBadge(facts({ firstVisit: TODAY, lastPastVisit: TODAY }), TODAY)).toEqual({ kind: "new" });
+  });
+  it("otherwise nothing: an older customer, or one who never visited", () => {
+    expect(rowBadge(facts({ firstVisit: "2026-10-30" }), TODAY)).toBeNull();
+    expect(rowBadge(facts({ visits: 0, firstVisit: null, lastPastVisit: null }), TODAY)).toBeNull();
+  });
+});
+
+describe("listName — the name on a customers-page row", () => {
+  it("a real name is shown as it is, with an initial", () => {
+    expect(listName("  דנה כהן ", "לקוח")).toEqual({ text: "דנה כהן", placeholder: false });
+    expect(listName("Dana @ studio", "Customer")).toEqual({ text: "Dana @ studio", placeholder: false });
+  });
+  it("an email shows the part before the @, with the person icon", () => {
+    expect(listName("naseem.r@example.com", "לקוח")).toEqual({ text: "naseem.r", placeholder: true });
+    expect(listName(" x@y ", "Customer")).toEqual({ text: "x", placeholder: true });
+  });
+  it("no usable name → the translated word, with the person icon", () => {
+    expect(listName(null, "לקוח")).toEqual({ text: "לקוח", placeholder: true });
+    expect(listName("   ", "عميل")).toEqual({ text: "عميل", placeholder: true });
+    expect(listName(undefined, "Customer")).toEqual({ text: "Customer", placeholder: true });
   });
 });

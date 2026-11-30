@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Search, X, User, Users, UserPlus, SlidersHorizontal } from "lucide-react";
+import { Search, X, User, Users, UserPlus, ChevronDown } from "lucide-react";
 import { useLang } from "@/contexts/LangContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProviderProfile } from "@/hooks/useProviderProfile";
@@ -15,13 +15,21 @@ import { packageStatusLabel, packageStatusClass } from "@/lib/packageStatus";
 import { SellPackageSheet } from "@/components/dashboard/SellPackageSheet";
 import { ProviderPageTitle } from "@/components/branch/ProviderPageTitle";
 import { cn } from "@/lib/utils";
-import { customerName } from "@/lib/customerLabel";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { filterCustomers } from "@/lib/customerSearch";
 import {
   CUSTOMER_FILTERS,
   CUSTOMER_SORTS,
   daysBetween,
+  listName,
   matchesFilter,
+  rowBadge,
   sortCustomers,
   type CustomerFilter,
   type CustomerSort,
@@ -54,7 +62,7 @@ const shortDate = (d: string) => `${Number(d.slice(8, 10))}.${Number(d.slice(5, 
 // reads of its own, only client-side search, filter, sort and presentation
 // (the rules live in lib/customerList).
 export default function ProviderCustomers() {
-  const { t, lang } = useLang();
+  const { t, lang, isRtl } = useLang();
   const { user, isProvider } = useAuth();
   const navigate = useNavigate();
   const { profile, isLoading: profileLoading } = useProviderProfile();
@@ -216,28 +224,30 @@ export default function ProviderCustomers() {
                 ))}
               </div>
 
-              {/* Sort — the Statistics page's segmented control. */}
-              <div className="mt-2 flex items-center gap-2">
-                <SlidersHorizontal aria-hidden className="h-4 w-4 shrink-0 text-foreground/60" />
-                <div role="group" aria-label={t("custSortLabel")} className="flex flex-1 gap-2">
-                  {CUSTOMER_SORTS.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      aria-pressed={sort === s}
-                      onClick={() => setSort(s)}
-                      className={cn(
-                        "min-h-11 flex-1 rounded-xl px-1 text-[13px] font-medium transition-colors active:scale-[0.97]",
-                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
-                        sort === s
-                          ? "bg-accent text-accent-foreground shadow-[0_8px_20px_-8px_hsl(24_80%_55%_/_0.6)]"
-                          : "bg-white/50 text-foreground/70 hover:bg-white/70",
-                      )}
-                    >
-                      {t(SORT_LABEL[s])}
-                    </button>
-                  ))}
-                </div>
+              {/* Sort — one quiet control; the filter chips are the only
+                  orange "selected" row on the page. */}
+              <div className="mt-1 flex justify-end">
+                <DropdownMenu dir={isRtl ? "rtl" : "ltr"}>
+                  <DropdownMenuTrigger
+                    className={cn(
+                      "-me-2 flex min-h-11 items-center gap-1 rounded-xl px-2 text-[13px] text-foreground/70",
+                      "hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
+                    )}
+                  >
+                    <span>{t("custSortLabel")}:</span>
+                    <span className="font-semibold text-foreground">{t(SORT_LABEL[sort])}</span>
+                    <ChevronDown aria-hidden className="h-4 w-4" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="min-w-[11rem] rounded-xl">
+                    <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSort(v as CustomerSort)}>
+                      {CUSTOMER_SORTS.map((s) => (
+                        <DropdownMenuRadioItem key={s} value={s} className="min-h-11 text-sm">
+                          {t(SORT_LABEL[s])}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             </>
           )}
@@ -285,9 +295,8 @@ export default function ProviderCustomers() {
               {/* A plain list — no entrance animation: it can hold hundreds of rows. */}
               <ul className="glass-card-md rounded-2xl overflow-hidden">
                 {visible.map((c) => {
-                  const fallback = t("customerFallback");
-                  const name = customerName(c.name, fallback);
-                  const isFallback = name === fallback;
+                  const name = listName(c.name, t("customerFallback"));
+                  const badge = rowBadge(c, todayStr);
                   return (
                     <li key={c.key} className="flex items-stretch border-b border-border/50 last:border-0">
                       <button
@@ -303,38 +312,48 @@ export default function ProviderCustomers() {
                           aria-hidden
                           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent/10 text-base font-black text-orange-700"
                         >
-                          {isFallback ? <User className="h-5 w-5" /> : name.charAt(0)}
+                          {name.placeholder ? <User className="h-5 w-5" /> : name.text.charAt(0)}
                         </span>
 
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[15px] font-semibold leading-tight text-foreground">
-                            {name}
+                          <span className="flex items-center gap-2">
+                            <span className="min-w-0 truncate text-base font-bold leading-tight text-foreground">
+                              {name.text}
+                            </span>
+                            {badge && (
+                              <span
+                                className={cn(
+                                  "shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[13px] font-medium leading-tight",
+                                  badge.kind === "next"
+                                    ? "bg-accent/10 text-orange-700"
+                                    : "bg-emerald-500/10 text-emerald-700",
+                                )}
+                              >
+                                {badge.kind === "next"
+                                  ? t("custBadgeNext").replace("{date}", shortDate(badge.date))
+                                  : t("custBadgeNew")}
+                              </span>
+                            )}
                           </span>
                           <span className="mt-1 block truncate text-[13px] text-foreground/70">
-                            {c.phone ? <bdi dir="ltr">{c.phone}</bdi> : "—"}
+                            {c.phone?.trim() ? <bdi dir="ltr">{c.phone}</bdi> : t("custNoPhone")}
                           </span>
                         </span>
 
                         <span className="flex shrink-0 flex-col items-end gap-1">
                           {sort === "value" && c.bookedValue > 0 ? (
-                            <bdi dir="ltr" className="text-[13px] font-semibold text-orange-700">
+                            <bdi dir="ltr" className="text-[13px] text-foreground/70">
                               ₪{c.bookedValue.toLocaleString("en-US")}
                             </bdi>
                           ) : c.visits > 0 ? (
-                            <span className="text-[13px] font-semibold text-orange-700">
+                            <span className="text-[13px] text-foreground/70">
                               {visitsLabel(c.visits, lang)}
                             </span>
                           ) : null}
                           <span className="text-[13px] text-foreground/70">
-                            {c.lastPastVisit ? (
-                              daysAgoLabel(daysBetween(c.lastPastVisit, todayStr), lang)
-                            ) : c.nextBooking ? (
-                              <>
-                                {t("custNextBooking")} <bdi dir="ltr">{shortDate(c.nextBooking)}</bdi>
-                              </>
-                            ) : (
-                              t("custNoVisitsYet")
-                            )}
+                            {c.lastPastVisit
+                              ? daysAgoLabel(daysBetween(c.lastPastVisit, todayStr), lang)
+                              : t("custNoVisitsYet")}
                           </span>
                         </span>
 
