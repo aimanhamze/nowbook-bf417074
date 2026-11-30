@@ -33,6 +33,17 @@ vi.mock("@/hooks/useProviderCustomerCard", () => ({
 vi.mock("@/hooks/useProviderProfile", () => ({
   useProviderProfile: () => ({ profile: { id: "pp", category: "barber" }, isLoading: false }),
 }));
+let services: { id: string; is_active?: boolean }[] = [{ id: "s1", is_active: true }];
+vi.mock("@/hooks/useProviderServices", () => ({ useProviderServices: () => ({ services, isLoading: false }) }));
+// The real sheet is tested on its own (NewBookingSheet.test.tsx); here only
+// what the card hands it.
+const sheetProps: { open?: boolean; presetCustomer?: { name: string; phone: string } | null }[] = [];
+vi.mock("@/components/dashboard/NewBookingSheet", () => ({
+  NewBookingSheet: (props: { open?: boolean; presetCustomer?: { name: string; phone: string } | null }) => {
+    sheetProps.push(props);
+    return props.open ? <div role="dialog">booking sheet</div> : null;
+  },
+}));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: { id: "owner" }, isProvider: true }) }));
 vi.mock("@/contexts/LangContext", () => ({ useLang: () => ({ t: (k: string) => k, lang: "he", isRtl: true }) }));
 vi.mock("@/components/branch/ProviderPageTitle", () => ({
@@ -84,6 +95,8 @@ const renderAt = (state: unknown, url = "/customers/card") =>
 beforeEach(() => {
   pages = [card()];
   asked = [];
+  services = [{ id: "s1", is_active: true }];
+  sheetProps.length = 0;
 });
 
 describe("ProviderCustomerCard", () => {
@@ -202,6 +215,37 @@ describe("ProviderCustomerCard", () => {
     expect(name.className).toContain("break-words");
     expect(screen.getByText("050-1234567").parentElement?.className).toContain("truncate");
     expect(within(screen.getByTestId("customer-card-actions")).getAllByRole("link")).toHaveLength(2);
+  });
+
+  it("book: the third action opens the walk-in sheet with this customer preset; the card stays", () => {
+    renderAt({ customerKey: "u:acc-1" });
+    const actions = screen.getByTestId("customer-card-actions");
+    expect(Array.from(actions.children).map((el) => el.textContent)).toEqual(["custCall", "custWhatsapp", "custBook"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(within(actions).getByRole("button", { name: "custBook" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(sheetProps[sheetProps.length - 1].presetCustomer).toEqual({ name: "דנה כהן", phone: "050-1234567" });
+    expect(screen.getByRole("heading", { name: "דנה כהן" })).toBeTruthy();
+  });
+
+  it("book: an email is not handed over as the customer's name", () => {
+    pages = [card({ name: "naseem.r@example.com" })];
+    renderAt({ customerKey: "u:acc-1" });
+    fireEvent.click(screen.getByRole("button", { name: "custBook" }));
+    expect(sheetProps[sheetProps.length - 1].presetCustomer).toEqual({ name: "", phone: "050-1234567" });
+  });
+
+  it("book is not offered when the branch has no active service, or the customer no phone", () => {
+    services = [{ id: "s1", is_active: false }];
+    const { unmount } = renderAt({ customerKey: "u:acc-1" });
+    expect(screen.queryByRole("button", { name: "custBook" })).toBeNull();
+    expect(screen.getByRole("link", { name: "custCall" })).toBeTruthy();
+    unmount();
+
+    services = [{ id: "s1", is_active: true }];
+    pages = [card({ phone: null })];
+    renderAt({ customerKey: "u:acc-1" });
+    expect(screen.queryByRole("button", { name: "custBook" })).toBeNull();
   });
 
   it("history: a past confirmed booking is done; notes are folded and labeled", () => {

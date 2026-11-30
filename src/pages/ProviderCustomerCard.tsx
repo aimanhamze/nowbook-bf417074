@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import {
   CalendarCheck,
   CalendarClock,
+  CalendarPlus,
   CalendarX,
   ChevronDown,
   History,
@@ -19,6 +20,8 @@ import { useLang } from "@/contexts/LangContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProviderProfile } from "@/hooks/useProviderProfile";
 import { useProviderCustomerCard } from "@/hooks/useProviderCustomerCard";
+import { useProviderServices } from "@/hooks/useProviderServices";
+import { NewBookingSheet } from "@/components/dashboard/NewBookingSheet";
 import { BackArrow } from "@/components/ui/directional-icon";
 import { Button } from "@/components/ui/button";
 import { SectionLabel } from "@/components/ui/SectionLabel";
@@ -101,6 +104,16 @@ export default function ProviderCustomerCard() {
   const { profile, isLoading: profileLoading } = useProviderProfile();
   const { data, isLoading, isError, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } =
     useProviderCustomerCard(customerKey);
+
+  // "Book for this customer" opens the calendar's own walk-in sheet with the
+  // customer preset. Offered only when that sheet can do something: it books
+  // SERVICES (a branch with none dead-ends on its first step — a class-only
+  // studio, an academy) and needs a phone to create the booking.
+  const { services } = useProviderServices();
+  const hasBookableService = services.some((s) => s.is_active !== false);
+  const [bookOpen, setBookOpen] = useState(false);
+  // The sheet seeds its calendar from this day each time it opens.
+  const today = useMemo(() => new Date(), []);
 
   useEffect(() => {
     if (user && !isProvider) navigate("/", { replace: true });
@@ -258,7 +271,7 @@ export default function ProviderCustomerCard() {
                       </div>
                     </div>
 
-                    {/* Actions on their own row: room for a third ("book") beside these. */}
+                    {/* Actions on their own row. */}
                     {phone && (
                       <div data-testid="customer-card-actions" className="mt-4 flex items-start justify-around border-t border-border/50 pt-4">
                         <HeroAction
@@ -274,9 +287,31 @@ export default function ProviderCustomerCard() {
                           className="bg-emerald-500/10 text-emerald-700"
                           icon={<MessageCircle className="h-5 w-5" />}
                         />
+                        {hasBookableService && (
+                          <HeroAction
+                            onClick={() => setBookOpen(true)}
+                            label={t("custBook")}
+                            className="bg-violet-500/10 text-violet-700"
+                            icon={<CalendarPlus className="h-5 w-5" />}
+                          />
+                        )}
                       </div>
                     )}
                   </section>
+
+                  {/* The walk-in sheet, opened by the action above. Creating a
+                      booking invalidates the bookings key this card lives
+                      under, so the next appointment and the history refresh
+                      while the card stays open. An email is not a name: such a
+                      customer arrives with the name still to fill. */}
+                  {phone && hasBookableService && (
+                    <NewBookingSheet
+                      selectedDate={today}
+                      open={bookOpen}
+                      onOpenChange={setBookOpen}
+                      presetCustomer={{ name: name.placeholder ? "" : name.text, phone }}
+                    />
+                  )}
 
                   {/* ── Next appointment ─────────────────────────────────── */}
                   {card.next && (
@@ -433,26 +468,28 @@ export default function ProviderCustomerCard() {
   );
 }
 
-/** A round tinted action with its word under it. The link is the 48px circle. */
+/**
+ * A round tinted action with its word under it: a link (call, WhatsApp) or,
+ * with `onClick`, a button (book). The 48px circle is the visible target.
+ */
 function HeroAction({
   href,
+  onClick,
   label,
   icon,
   className,
   external,
 }: {
-  href: string;
+  href?: string;
+  onClick?: () => void;
   label: string;
   icon: React.ReactNode;
   className: string;
   external?: boolean;
 }) {
-  return (
-    <a
-      href={href}
-      {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-      className="group flex min-w-16 flex-col items-center gap-1.5 text-[13px] font-medium text-foreground/80 outline-none"
-    >
+  const shell = "group flex min-w-16 flex-col items-center gap-1.5 text-[13px] font-medium text-foreground/80 outline-none";
+  const body = (
+    <>
       <span
         className={cn(
           "flex h-12 w-12 items-center justify-center rounded-full transition-transform group-active:scale-95",
@@ -463,6 +500,18 @@ function HeroAction({
         {icon}
       </span>
       {label}
+    </>
+  );
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} className={shell}>
+        {body}
+      </button>
+    );
+  }
+  return (
+    <a href={href} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})} className={shell}>
+      {body}
     </a>
   );
 }
