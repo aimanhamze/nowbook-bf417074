@@ -24,6 +24,7 @@ import ReviewCard from "@/components/reviews/ReviewCard";
 import type { SocialLinks } from "@/lib/socialLinks";
 import { buildWhatsAppLink } from "@/lib/socialLinks";
 import { saveRedirectAfterLogin } from "@/lib/redirectAfterLogin";
+import { sized, withOriginalFallback } from "@/lib/imageUrl";
 import { SessionHandledError } from "@/lib/liveSession";
 import { useProviderPackages, useMyPackagesAt, useRequestPackage } from "@/hooks/usePublicPackages";
 import { packageErrorKey } from "@/hooks/usePackageActions";
@@ -128,6 +129,16 @@ function SocialLinksRow({ socialLinks }: { socialLinks: SocialLinks | null | und
 }
 
 
+// Sized copies (see lib/imageUrl). The cover/avatar full-screen viewer is the
+// only place that loads the original.
+// Rule: request width+height ONLY when the CSS box has exactly that aspect
+// (server crop = final crop). Anything else requests width only (aspect
+// preserved) and lets object-fit crop once — a server crop to a different
+// aspect followed by a CSS crop looks zoomed.
+const AVATAR_SIZE = { width: 336, height: 336 } as const; // h-28 w-28 (112px) × 3; mini h-8 w-8 shares it
+const LIGHTBOX_SIZE = { width: 1600, resize: "contain" } as const;
+const THUMB_SIZE = { width: 112, height: 128 } as const; // h-16 w-14 = 56×64 box, ×2
+
 const ProviderDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -210,6 +221,35 @@ const ProviderDetail = () => {
     setCoverImgSrc(primary || fallback);
     setAvatarFailed(false);
   }, [provider?.id, provider?.coverImage, provider?.image]);
+
+  // Gallery viewer: warm the browser cache with the neighbouring photos (same
+  // 1600px URL the slide will request) so a swipe shows the next photo at
+  // once. If the sized copy is refused, preload the original instead — that's
+  // what the slide's own fallback will ask for.
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    for (const i of [lightboxIndex - 1, lightboxIndex + 1]) {
+      const original = photos[i]?.url;
+      if (!original) continue;
+      const img = new Image();
+      img.decoding = "async";
+      img.onerror = () => {
+        img.onerror = null;
+        if (img.src !== original) img.src = original;
+      };
+      img.src = sized(original, LIGHTBOX_SIZE);
+    }
+  }, [lightboxIndex, photos]);
+
+  // Keep the active thumbnail centred — only when the index changes, not on
+  // every render.
+  const stripRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    stripRef.current
+      ?.querySelector<HTMLElement>(`[data-strip-index="${lightboxIndex}"]`)
+      ?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  }, [lightboxIndex]);
 
   const handleCoverImageError = () => {
     const primary = provider?.coverImage?.trim() || "";
@@ -303,7 +343,16 @@ const ProviderDetail = () => {
         bigAvatarRef={bigAvatarRef}
         avatar={
           provider.image?.trim() && !avatarFailed ? (
-            <img src={provider.image.trim()} alt="" className="h-full w-full object-cover" />
+            // Same 336px URL as the big avatar below, so it's one download.
+            <img
+              src={sized(provider.image.trim(), AVATAR_SIZE)}
+              alt=""
+              decoding="async"
+              width={32}
+              height={32}
+              className="h-full w-full object-cover"
+              onError={withOriginalFallback(provider.image.trim())}
+            />
           ) : (
             <div className="flex h-full w-full items-center justify-center">
               <span className="select-none text-sm font-medium text-foreground/60">
@@ -346,27 +395,34 @@ const ProviderDetail = () => {
               className="block w-full"
               onClick={() => setFullImageSrc(coverImgSrc)}
             >
+              {/* Blurred anyway, so a small copy is plenty. */}
               <img
-                src={coverImgSrc}
+                src={sized(coverImgSrc, { width: 200 })}
                 alt={provider.name[lang]}
+                decoding="async"
                 className="h-64 w-full scale-110 object-cover blur-xl"
-                onError={handleCoverImageError}
+                onError={withOriginalFallback(coverImgSrc, handleCoverImageError)}
               />
             </button>
           ) : (
             // Real cover: keep the image's natural aspect ratio (height only
             // clamped to a sane range) so designed banners with text/logos
             // are shown in full instead of being cropped by a fixed height.
+            // Width-only request keeps that aspect; the page jumps once when
+            // it loads (accepted — a fixed box cropped real covers).
             <button
               type="button"
               className="block w-full"
               onClick={() => setFullImageSrc(coverImgSrc)}
             >
               <img
-                src={coverImgSrc}
+                // 1200: a 16:9 cover is clamped to 224px tall at 375px wide,
+                // and 1200×675 still covers 672px (224 × 3) after contain.
+                src={sized(coverImgSrc, { width: 1200 })}
                 alt={provider.name[lang]}
+                decoding="async"
                 className="max-h-96 min-h-56 w-full object-cover"
-                onError={handleCoverImageError}
+                onError={withOriginalFallback(coverImgSrc, handleCoverImageError)}
               />
             </button>
           )
@@ -407,10 +463,13 @@ const ProviderDetail = () => {
                   onClick={() => setFullImageSrc(provider.image.trim())}
                 >
                   <img
-                    src={provider.image.trim()}
+                    src={sized(provider.image.trim(), AVATAR_SIZE)}
                     alt={provider.name[lang]}
+                    decoding="async"
+                    width={112}
+                    height={112}
                     className="h-full w-full object-cover"
-                    onError={() => setAvatarFailed(true)}
+                    onError={withOriginalFallback(provider.image.trim(), () => setAvatarFailed(true))}
                   />
                 </button>
               ) : (
@@ -520,6 +579,20 @@ const ProviderDetail = () => {
         const visible = photos.slice(0, 5);
         const hiddenCount = photos.length - visible.length;
 
+        // Width-only (resize=contain), so object-cover does the single crop.
+        // Sized so a typical 16:9 photo still covers its box at DPR 3 in BOTH
+        // dimensions (contain height = width × 9/16 must reach box height × 3).
+        // Boxes at 375px (content 335px, gap 6px):
+        //   1-up 335×209 → 1200 · 3-up lead 165×335 (tall) → 1800
+        //   5-up lead 183×146 → 800 · 165px squares (2/3/4-up) → 900
+        //   5-up 70px squares → 400
+        const tileWidth = (i: number) => {
+          const n = visible.length;
+          if (i === 0 && n === 1) return 1200;
+          if (i === 0 && n === 3) return 1800;
+          if (i === 0 && n === 5) return 800;
+          return n === 5 ? 400 : 900;
+        };
         const tile = (i: number, sizeClass: string, withMoreBadge = false) => (
           <motion.button
             key={visible[i].id}
@@ -531,10 +604,12 @@ const ProviderDetail = () => {
             className={`relative overflow-hidden rounded-xl bg-secondary ring-1 ring-black/5 transition-transform active:scale-[0.98] ${sizeClass}`}
           >
             <img
-              src={visible[i].url}
+              src={sized(visible[i].url, { width: tileWidth(i) })}
               alt={visible[i].caption ?? ""}
               loading="lazy"
+              decoding="async"
               className="absolute inset-0 h-full w-full object-cover"
+              onError={withOriginalFallback(visible[i].url)}
             />
             {withMoreBadge && hiddenCount > 0 && (
               <div className="absolute inset-0 flex items-center justify-center gap-1.5 bg-black/50 text-white">
@@ -692,9 +767,11 @@ const ProviderDetail = () => {
               onClick={e => e.stopPropagation()}
             >
               <img
-                src={photos[lightboxIndex].url}
+                src={sized(photos[lightboxIndex].url, LIGHTBOX_SIZE)}
                 alt={photos[lightboxIndex].caption ?? ""}
+                decoding="async"
                 className="max-h-[calc(100dvh-12rem)] max-w-full rounded-xl object-contain"
+                onError={withOriginalFallback(photos[lightboxIndex].url)}
               />
               {photos[lightboxIndex].caption && (
                 <p className="mt-3 text-center text-sm text-white/80">{photos[lightboxIndex].caption}</p>
@@ -704,17 +781,13 @@ const ProviderDetail = () => {
               className="absolute inset-x-0 bottom-0 overflow-x-auto bg-gradient-to-t from-black via-black/80 to-transparent pb-[calc(env(safe-area-inset-bottom,0px)+0.875rem)] pt-4 scrollbar-hide"
               onClick={e => e.stopPropagation()}
             >
-              <div className="mx-auto flex w-max gap-2 px-4">
+              <div ref={stripRef} className="mx-auto flex w-max gap-2 px-4">
                 {photos.map((photo, i) => {
                   const isActive = i === lightboxIndex;
                   return (
                     <button
                       key={photo.id}
-                      ref={el => {
-                        if (isActive && el) {
-                          el.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-                        }
-                      }}
+                      data-strip-index={i}
                       onClick={() => setLightboxIndex(i)}
                       className={`h-16 w-14 shrink-0 overflow-hidden rounded-lg transition-all ${
                         isActive
@@ -723,10 +796,14 @@ const ProviderDetail = () => {
                       }`}
                     >
                       <img
-                        src={photo.url}
+                        src={sized(photo.url, THUMB_SIZE)}
                         alt={photo.caption ?? ""}
                         loading="lazy"
+                        decoding="async"
+                        width={56}
+                        height={64}
                         className="h-full w-full object-cover"
+                        onError={withOriginalFallback(photo.url)}
                       />
                     </button>
                   );
@@ -786,12 +863,14 @@ const ProviderDetail = () => {
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-accent/10 text-accent">
                   {service.image_url ? (
                     <img
-                      src={service.image_url}
+                      src={sized(service.image_url, { width: 240 })}
                       alt={service.name[lang]}
                       loading="lazy"
+                      decoding="async"
                       width={40}
                       height={40}
                       className="h-full w-full object-cover"
+                      onError={withOriginalFallback(service.image_url)}
                     />
                   ) : (
                     <Sparkles className="h-4 w-4" />
