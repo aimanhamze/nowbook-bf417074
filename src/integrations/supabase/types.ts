@@ -1943,6 +1943,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      is_my_customer: { Args: { p_user_id: string }; Returns: boolean }
       link_my_walkins: { Args: never; Returns: number }
       otp_cleanup: { Args: never; Returns: number }
       otp_create_request: {
