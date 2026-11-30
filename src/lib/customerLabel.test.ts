@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { customerLabel, labelIsPhone, looksLikeEmail } from "./customerLabel";
+import { customerLabel, customerName, labelIsPhone, looksLikeEmail } from "./customerLabel";
 
 describe("customerLabel", () => {
   it("uses a real name", () => {
@@ -21,5 +21,21 @@ describe("customerLabel", () => {
     expect(labelIsPhone("x@y.z", "050")).toBe(true);
     expect(labelIsPhone("Dana", "050")).toBe(false);
     expect(labelIsPhone(null, null)).toBe(false);
+  });
+});
+
+describe("customerName — where the phone has its own place on screen", () => {
+  it("uses a real name, trimmed", () => {
+    expect(customerName("  דנה כהן ", "לקוח")).toBe("דנה כהן");
+  });
+  it("an email is never a name: the translated word, not the phone", () => {
+    expect(customerName("customer2@test.dev", "לקוח")).toBe("לקוח");
+    expect(customerName("a@b.co", "عميل")).toBe("عميل");
+    expect(customerName(" x@y ", "Customer")).toBe("Customer");
+  });
+  it("empty or missing → the translated word", () => {
+    expect(customerName("", "לקוח")).toBe("לקוח");
+    expect(customerName("   ", "לקוח")).toBe("לקוח");
+    expect(customerName(null, "Customer")).toBe("Customer");
   });
 });
