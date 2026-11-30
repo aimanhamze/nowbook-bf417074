@@ -90,6 +90,27 @@ export function moneyStats(stats: Pick<CardStats, "booked_value" | "priced_visit
   return { total: Math.round(total), average: Math.round(total / stats.priced_visits) };
 }
 
+/**
+ * How the summary card lays itself out. It always has THREE key figures:
+ * visits, last visit, and a third that depends on money —
+ *   a priced visit exists → the booked value; cancellations (when there are
+ *                           any) and the average go to the quiet line below
+ *   no priced visit       → the cancellations count takes the third column,
+ *                           and is therefore not repeated in the line below
+ */
+export function summaryLayout(stats: Pick<CardStats, "booked_value" | "priced_visits" | "cancelled">): {
+  third: "value" | "cancelled";
+  money: { total: number; average: number } | null;
+  cancelledInLine: boolean;
+} {
+  const money = moneyStats(stats);
+  return {
+    third: money ? "value" : "cancelled",
+    money,
+    cancelledInLine: !!money && stats.cancelled > 0,
+  };
+}
+
 /** "₪1,440" — whole shekels, digits always Latin. */
 export function formatShekels(amount: number): string {
   return `₪${Math.round(amount).toLocaleString("en-US")}`;

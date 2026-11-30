@@ -7,6 +7,7 @@ import {
   historyStatus,
   moneyStats,
   shortTime,
+  summaryLayout,
   toAmount,
 } from "./customerCard";
 
@@ -88,5 +89,26 @@ describe("dates and times", () => {
     expect(fullDate("2026-02-03")).toBe("3.2.2026");
     expect(shortTime("14:30:00")).toBe("14:30");
     expect(shortTime("09:00")).toBe("09:00");
+  });
+});
+
+describe("summaryLayout — always three key figures", () => {
+  it("with a priced visit: booked value third; cancellations and average go to the line", () => {
+    expect(summaryLayout({ booked_value: 300, priced_visits: 3, cancelled: 2 })).toEqual({
+      third: "value",
+      money: { total: 300, average: 100 },
+      cancelledInLine: true,
+    });
+  });
+  it("with a priced visit and no cancellations: the line omits them", () => {
+    expect(summaryLayout({ booked_value: 300, priced_visits: 3, cancelled: 0 }).cancelledInLine).toBe(false);
+  });
+  it("no priced visit: cancellations take the third column and are not repeated below", () => {
+    expect(summaryLayout({ booked_value: 0, priced_visits: 0, cancelled: 2 })).toEqual({
+      third: "cancelled",
+      money: null,
+      cancelledInLine: false,
+    });
+    expect(summaryLayout({ booked_value: 0, priced_visits: 0, cancelled: 0 }).third).toBe("cancelled");
   });
 });

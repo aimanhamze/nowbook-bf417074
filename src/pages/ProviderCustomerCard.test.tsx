@@ -9,8 +9,8 @@ import type { CustomerCard } from "@/lib/customerCard";
  *   - no key in navigation state (a hard refresh) → back to the list;
  *   - the key is never read from the URL;
  *   - the name follows the list's rule (an email → the part before the @);
- *   - the money block shows only when a visit carried a price, and says it is
- *     the booked value;
+ *   - the summary is one card with three key figures; money shows only when
+ *     a visit carried a price, and its explanation sits behind an info button;
  *   - notes are folded under their booking, each with its own label.
  */
 
@@ -123,21 +123,59 @@ describe("ProviderCustomerCard", () => {
     expect(screen.queryByRole("link", { name: "custWhatsapp" })).toBeNull();
   });
 
-  it("money: booked value and the average over priced visits, rounded for display", () => {
+  it("summary: one card, three key figures — visits, last visit, booked value", () => {
     renderAt({ customerKey: "u:acc-1" });
-    expect(screen.getByText("custStatBookedValue")).toBeTruthy();
-    expect(screen.getByText("custStatBookedValueHint")).toBeTruthy();
-    expect(screen.getByText("₪181")).toBeTruthy();
-    expect(screen.getByText("₪90")).toBeTruthy();
+    const summary = screen.getByTestId("customer-card-summary");
+    const terms = within(summary).getAllByRole("term").map((el) => el.textContent);
+    expect(terms).toEqual(["custStatVisits", "custStatLastVisit", "custStatBookedValue"]);
+    expect(within(summary).getByText("₪181")).toBeTruthy();
+    expect(within(summary).getByText("27.11.2026")).toBeTruthy();
   });
 
-  it("money block is hidden entirely when no visit carried a price", () => {
-    const base = card();
-    pages = [card({ stats: { ...base.stats, booked_value: 0, priced_visits: 0 } })];
+  it("summary line: customer since, cancellations (singular for one), average over priced visits", () => {
     renderAt({ customerKey: "u:acc-1" });
-    expect(screen.queryByText("custStatBookedValue")).toBeNull();
-    expect(screen.queryByText("custStatAverage")).toBeNull();
-    expect(screen.getByText("custStatVisits")).toBeTruthy();
+    const facts = within(screen.getByTestId("customer-card-facts")).getAllByRole("listitem").map((li) => li.textContent);
+    // t() is mocked to return the key, so the placeholders are not filled here.
+    expect(facts).toEqual(["custSince", "ביטול אחד", "custAverageLine"]);
+  });
+
+  it("no cancellations → they are left out of the line", () => {
+    const base = card();
+    pages = [card({ stats: { ...base.stats, cancelled: 0 } })];
+    renderAt({ customerKey: "u:acc-1" });
+    const facts = within(screen.getByTestId("customer-card-facts")).getAllByRole("listitem").map((li) => li.textContent);
+    expect(facts).toEqual(["custSince", "custAverageLine"]);
+  });
+
+  it("no priced visit: cancellations take the third column; no money anywhere", () => {
+    const base = card();
+    pages = [card({ stats: { ...base.stats, booked_value: 0, priced_visits: 0, cancelled: 2 } })];
+    renderAt({ customerKey: "u:acc-1" });
+    const summary = screen.getByTestId("customer-card-summary");
+    const terms = within(summary).getAllByRole("term").map((el) => el.textContent);
+    expect(terms).toEqual(["custStatVisits", "custStatLastVisit", "custStatCancelled"]);
+    expect(within(summary).queryByText("custStatBookedValue")).toBeNull();
+    const facts = within(screen.getByTestId("customer-card-facts")).getAllByRole("listitem").map((li) => li.textContent);
+    expect(facts).toEqual(["custSince"]);
+  });
+
+  it("the booked-value hint is behind an info button, not printed under the number", () => {
+    renderAt({ customerKey: "u:acc-1" });
+    expect(screen.queryByText("custStatBookedValueHint")).toBeNull();
+    const info = screen.getByRole("button", { name: "custBookedValueInfo" });
+    expect(info.className).toContain("h-11");
+    expect(info.className).toContain("w-11");
+    fireEvent.click(info);
+    expect(screen.getByText("custStatBookedValueHint")).toBeTruthy();
+  });
+
+  it("hero: the name wraps and never truncates; the phone is the one that may", () => {
+    renderAt({ customerKey: "u:acc-1" });
+    const name = screen.getByRole("heading", { name: "דנה כהן" });
+    expect(name.className).not.toContain("truncate");
+    expect(name.className).toContain("break-words");
+    expect(screen.getByText("050-1234567").parentElement?.className).toContain("truncate");
+    expect(within(screen.getByTestId("customer-card-actions")).getAllByRole("link")).toHaveLength(2);
   });
 
   it("history: a past confirmed booking is done; notes are folded and labeled", () => {

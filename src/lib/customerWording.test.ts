@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { daysAgoLabel, visitsLabel } from "./customerWording";
+import { cancellationsLabel, daysAgoLabel, visitsLabel } from "./customerWording";
 
 describe("daysAgoLabel — Hebrew", () => {
   it.each([
@@ -88,5 +88,23 @@ describe("visitsLabel", () => {
   it("English", () => {
     expect(visitsLabel(1, "en")).toBe("1 visit");
     expect(visitsLabel(5, "en")).toBe("5 visits");
+  });
+});
+
+describe("cancellationsLabel", () => {
+  it("Hebrew: singular form for one", () => {
+    expect(cancellationsLabel(1, "he")).toBe("ביטול אחד");
+    expect(cancellationsLabel(2, "he")).toBe("2 ביטולים");
+    expect(cancellationsLabel(7, "he")).toBe("7 ביטולים");
+  });
+  it("Arabic: one, dual, 3–10, 11 and up", () => {
+    expect(cancellationsLabel(1, "ar")).toBe("إلغاء واحد");
+    expect(cancellationsLabel(2, "ar")).toBe("إلغاءان");
+    expect(cancellationsLabel(3, "ar")).toBe("3 إلغاءات");
+    expect(cancellationsLabel(11, "ar")).toBe("11 إلغاءً");
+  });
+  it("English", () => {
+    expect(cancellationsLabel(1, "en")).toBe("1 cancellation");
+    expect(cancellationsLabel(4, "en")).toBe("4 cancellations");
   });
 });

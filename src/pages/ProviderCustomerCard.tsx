@@ -1,19 +1,6 @@
 import { useEffect, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import {
-  CalendarCheck,
-  CalendarClock,
-  CalendarX,
-  ChevronDown,
-  History,
-  MessageCircle,
-  Phone,
-  Receipt,
-  Sparkles,
-  Star,
-  User,
-  Wallet,
-} from "lucide-react";
+import { CalendarClock, ChevronDown, Info, MessageCircle, Phone, Star, User } from "lucide-react";
 import { useLang } from "@/contexts/LangContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProviderProfile } from "@/hooks/useProviderProfile";
@@ -21,19 +8,20 @@ import { useProviderCustomerCard } from "@/hooks/useProviderCustomerCard";
 import { BackArrow } from "@/components/ui/directional-icon";
 import { Button } from "@/components/ui/button";
 import { SectionLabel } from "@/components/ui/SectionLabel";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { providerDesktopPage, providerDesktopColumn } from "@/components/layout/providerDesktop";
 import { ProviderPageTitle } from "@/components/branch/ProviderPageTitle";
 import { cn } from "@/lib/utils";
 import { daysBetween, listName } from "@/lib/customerList";
-import { daysAgoLabel } from "@/lib/customerWording";
+import { cancellationsLabel, daysAgoLabel } from "@/lib/customerWording";
 import {
   bookingNotes,
   formatPrice,
   formatShekels,
   fullDate,
   historyStatus,
-  moneyStats,
   shortTime,
+  summaryLayout,
   toAmount,
   type CardBooking,
   type HistoryStatus,
@@ -177,27 +165,36 @@ export default function ProviderCustomerCard() {
             (() => {
               const name = listName(card.name, t("customerFallback"));
               const phone = card.phone?.trim() || null;
-              const money = moneyStats(card.stats);
+              const summary = summaryLayout(card.stats);
               const { stats } = card;
               return (
                 <>
                   {/* ── Hero ─────────────────────────────────────────────── */}
-                  <section className="glass-card rounded-3xl px-5 py-6 flex flex-col items-center text-center">
-                    <span
-                      aria-hidden
-                      className="flex h-16 w-16 items-center justify-center rounded-full bg-accent/10 text-2xl font-black text-orange-700"
-                    >
-                      {name.placeholder ? <User className="h-8 w-8" /> : name.text.charAt(0)}
-                    </span>
-                    <h2 dir="auto" className="mt-3 max-w-full break-words text-xl font-bold leading-tight text-foreground">
-                      {name.text}
-                    </h2>
-                    <p className="mt-1 text-sm text-foreground/70">
-                      {phone ? <bdi dir="ltr">{phone}</bdi> : t("custNoPhone")}
-                    </p>
+                  <section className="glass-card rounded-3xl p-4">
+                    <div className="flex items-center gap-3.5">
+                      <span
+                        aria-hidden
+                        className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent/10 text-xl font-black text-orange-700"
+                      >
+                        {name.placeholder ? <User className="h-7 w-7" /> : name.text.charAt(0)}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        {/* The name wraps rather than truncates; the flex line keeps a
+                            Latin name at the start side of the card. */}
+                        <div className="flex">
+                          <h2 dir="auto" className="min-w-0 break-words text-xl font-bold leading-tight text-foreground">
+                            {name.text}
+                          </h2>
+                        </div>
+                        <p className="mt-1 truncate text-sm text-foreground/70">
+                          {phone ? <bdi dir="ltr">{phone}</bdi> : t("custNoPhone")}
+                        </p>
+                      </div>
+                    </div>
 
+                    {/* Actions on their own row: room for a third ("book") beside these. */}
                     {phone && (
-                      <div className="mt-4 flex items-start justify-center gap-6">
+                      <div data-testid="customer-card-actions" className="mt-4 flex items-start justify-around border-t border-border/50 pt-4">
                         <HeroAction
                           href={`tel:${phone.replace(/\s/g, "")}`}
                           label={t("custCall")}
@@ -245,53 +242,49 @@ export default function ProviderCustomerCard() {
                   {/* ── Summary ──────────────────────────────────────────── */}
                   <section className="mt-6">
                     <SectionLabel className={label}>{t("custSummary")}</SectionLabel>
-                    <div className="mt-2.5 grid grid-cols-2 gap-3">
-                      <Tile
-                        tone="border-violet-500/20 bg-violet-500/10"
-                        icon={<CalendarCheck className="h-4 w-4 text-violet-600" />}
-                        label={t("custStatVisits")}
-                        value={String(stats.visits)}
-                      />
-                      <Tile
-                        tone="border-rose-500/20 bg-rose-500/10"
-                        icon={<CalendarX className="h-4 w-4 text-rose-600" />}
-                        label={t("custStatCancelled")}
-                        value={String(stats.cancelled)}
-                      />
-                      <Tile
-                        tone="border-emerald-500/20 bg-emerald-500/10"
-                        icon={<Sparkles className="h-4 w-4 text-emerald-600" />}
-                        label={t("custStatFirstVisit")}
-                        value={stats.first_visit ? <bdi dir="ltr">{fullDate(stats.first_visit)}</bdi> : "—"}
-                      />
-                      <Tile
-                        tone="border-blue-500/20 bg-blue-500/10"
-                        icon={<History className="h-4 w-4 text-blue-600" />}
-                        label={t("custStatLastVisit")}
-                        value={
-                          stats.last_past_visit
-                            ? daysAgoLabel(daysBetween(stats.last_past_visit, todayStr), lang)
-                            : "—"
-                        }
-                        hint={stats.last_past_visit ? <bdi dir="ltr">{fullDate(stats.last_past_visit)}</bdi> : undefined}
-                      />
-                      {money && (
-                        <>
-                          <Tile
-                            tone="border-accent/20 bg-accent/10"
-                            icon={<Wallet className="h-4 w-4 text-orange-700" />}
+                    <div data-testid="customer-card-summary" className="mt-2.5 glass-card-md rounded-2xl p-4">
+                      <dl className="grid grid-cols-3 gap-2">
+                        <Figure label={t("custStatVisits")} value={String(stats.visits)} />
+                        <Figure
+                          label={t("custStatLastVisit")}
+                          value={
+                            stats.last_past_visit
+                              ? daysAgoLabel(daysBetween(stats.last_past_visit, todayStr), lang)
+                              : "—"
+                          }
+                          sub={stats.last_past_visit ? <bdi dir="ltr">{fullDate(stats.last_past_visit)}</bdi> : undefined}
+                        />
+                        {summary.money ? (
+                          <Figure
                             label={t("custStatBookedValue")}
-                            value={<bdi dir="ltr">{formatShekels(money.total)}</bdi>}
+                            info={{ label: t("custBookedValueInfo"), text: t("custStatBookedValueHint") }}
+                            value={<bdi dir="ltr">{formatShekels(summary.money.total)}</bdi>}
                             valueClass="text-orange-700"
-                            hint={t("custStatBookedValueHint")}
                           />
-                          <Tile
-                            tone="border-amber-500/20 bg-amber-500/10"
-                            icon={<Receipt className="h-4 w-4 text-amber-700" />}
-                            label={t("custStatAverage")}
-                            value={<bdi dir="ltr">{formatShekels(money.average)}</bdi>}
-                          />
-                        </>
+                        ) : (
+                          <Figure label={t("custStatCancelled")} value={String(stats.cancelled)} />
+                        )}
+                      </dl>
+
+                      {(stats.first_visit || summary.cancelledInLine || summary.money) && (
+                        <ul
+                          data-testid="customer-card-facts"
+                          className="mt-3.5 flex flex-wrap gap-x-4 gap-y-1 border-t border-border/50 pt-3 text-[13px] text-foreground/70"
+                        >
+                          {stats.first_visit && (
+                            <li className="whitespace-nowrap">
+                              {t("custSince").replace("{date}", fullDate(stats.first_visit))}
+                            </li>
+                          )}
+                          {summary.cancelledInLine && (
+                            <li className="whitespace-nowrap">{cancellationsLabel(stats.cancelled, lang)}</li>
+                          )}
+                          {summary.money && (
+                            <li className="whitespace-nowrap">
+                              {t("custAverageLine").replace("{amount}", formatShekels(summary.money.average))}
+                            </li>
+                          )}
+                        </ul>
                       )}
                     </div>
                   </section>
@@ -445,30 +438,44 @@ function HeroAction({
   );
 }
 
-/** One soft stat tile — the Statistics page's tile. */
-function Tile({
-  tone,
-  icon,
+/**
+ * One key figure of the summary card: a small label above a strong value.
+ * `info` adds a 44px info button beside the label that opens the app's
+ * popover with a one-line explanation.
+ */
+function Figure({
   label,
   value,
-  hint,
+  sub,
   valueClass,
+  info,
 }: {
-  tone: string;
-  icon: React.ReactNode;
   label: string;
   value: React.ReactNode;
-  hint?: React.ReactNode;
+  sub?: React.ReactNode;
   valueClass?: string;
+  info?: { label: string; text: string };
 }) {
   return (
-    <div className={cn("rounded-2xl border p-4 flex flex-col gap-1.5", tone)}>
-      <div className="flex items-center gap-2">
-        <span aria-hidden className="shrink-0">{icon}</span>
-        <span className="text-[13px] text-foreground/70">{label}</span>
-      </div>
-      <span className={cn("text-2xl font-bold leading-tight text-foreground", valueClass)}>{value}</span>
-      {hint && <span className="text-[13px] leading-snug text-foreground/70">{hint}</span>}
+    <div className="min-w-0">
+      <dt className="flex min-h-5 items-center gap-0.5 text-[13px] leading-tight text-foreground/70">
+        <span>{label}</span>
+        {info && (
+          <Popover>
+            <PopoverTrigger
+              aria-label={info.label}
+              className="-my-3.5 -me-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+            >
+              <Info aria-hidden className="h-4 w-4" />
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-64 rounded-xl p-3 text-sm text-foreground">
+              {info.text}
+            </PopoverContent>
+          </Popover>
+        )}
+      </dt>
+      <dd className={cn("mt-1.5 break-words text-lg font-bold leading-tight text-foreground", valueClass)}>{value}</dd>
+      {sub && <dd className="mt-0.5 text-[13px] text-foreground/70">{sub}</dd>}
     </div>
   );
 }

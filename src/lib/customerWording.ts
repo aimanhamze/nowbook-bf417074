@@ -75,3 +75,15 @@ export function visitsLabel(n: number, lang: Lang): string {
   }
   return `${n} ${n === 1 ? "visit" : "visits"}`;
 }
+
+/** "2 cancellations", with each language's own singular / dual / plural. */
+export function cancellationsLabel(n: number, lang: Lang): string {
+  if (lang === "he") return n === 1 ? "ביטול אחד" : `${n} ביטולים`;
+  if (lang === "ar") {
+    if (n === 0) return "0 إلغاءات";
+    if (n === 1) return "إلغاء واحد";
+    if (n === 2) return "إلغاءان";
+    return `${n} ${n <= 10 ? "إلغاءات" : "إلغاءً"}`;
+  }
+  return `${n} ${n === 1 ? "cancellation" : "cancellations"}`;
+}
