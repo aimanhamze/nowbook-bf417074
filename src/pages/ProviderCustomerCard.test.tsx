@@ -9,8 +9,8 @@ import type { CustomerCard } from "@/lib/customerCard";
  *   - no key in navigation state (a hard refresh) → back to the list;
  *   - the key is never read from the URL;
  *   - the name follows the list's rule (an email → the part before the @);
- *   - the summary is one card with three key figures; money shows only when
- *     a visit carried a price, and its explanation sits behind an info button;
+ *   - the summary is a grid of compact, equal tiles; the money tiles show only
+ *     when a visit carried a price, with the explanation behind an info button;
  *   - notes are folded under their booking, each with its own label.
  */
 
@@ -123,48 +123,72 @@ describe("ProviderCustomerCard", () => {
     expect(screen.queryByRole("link", { name: "custWhatsapp" })).toBeNull();
   });
 
-  it("summary: one card, three key figures — visits, last visit, booked value", () => {
+  it("summary: six compact tiles, 3 columns, in order", () => {
     renderAt({ customerKey: "u:acc-1" });
     const summary = screen.getByTestId("customer-card-summary");
+    expect(summary.className).toContain("grid-cols-3");
     const terms = within(summary).getAllByRole("term").map((el) => el.textContent);
-    expect(terms).toEqual(["custStatVisits", "custStatLastVisit", "custStatBookedValue"]);
-    expect(within(summary).getByText("₪181")).toBeTruthy();
-    expect(within(summary).getByText("27.11.2026")).toBeTruthy();
+    expect(terms).toEqual([
+      "custStatVisits", "custStatLastVisit", "custStatBookedValue",
+      "custStatSince", "custStatCancelled", "custStatAverage",
+    ]);
+    const values = within(summary).getAllByTestId("customer-card-value").map((el) => el.textContent);
+    // 2026-09-01 → "1.9.26"; 180.5 over 2 priced visits → ₪181 and ₪90.
+    expect(values[0]).toBe("2");
+    expect(values[2]).toBe("₪181");
+    expect(values[3]).toBe("1.9.26");
+    expect(values[4]).toBe("1");
+    expect(values[5]).toBe("₪90");
   });
 
-  it("summary line: customer since, cancellations (singular for one), average over priced visits", () => {
+  it("summary: every value has the same size and weight, on one line; labels never wrap", () => {
     renderAt({ customerKey: "u:acc-1" });
-    const facts = within(screen.getByTestId("customer-card-facts")).getAllByRole("listitem").map((li) => li.textContent);
-    // t() is mocked to return the key, so the placeholders are not filled here.
-    expect(facts).toEqual(["custSince", "ביטול אחד", "custAverageLine"]);
+    const summary = screen.getByTestId("customer-card-summary");
+    const values = within(summary).getAllByTestId("customer-card-value");
+    expect(values).toHaveLength(6);
+    for (const v of values) {
+      expect(v.className).toContain("text-[17px]");
+      expect(v.className).toContain("font-bold");
+      expect(v.className).toContain("whitespace-nowrap");
+    }
+    for (const term of within(summary).getAllByRole("term")) {
+      expect(term.className).toContain("whitespace-nowrap");
+    }
+    // Same fixed height on every tile.
+    const tiles = values.map((v) => v.parentElement!);
+    expect(new Set(tiles.map((el) => el.className.includes("h-[4.25rem]"))).size).toBe(1);
+    expect(tiles[0].className).toContain("h-[4.25rem]");
   });
 
-  it("no cancellations → they are left out of the line", () => {
-    const base = card();
-    pages = [card({ stats: { ...base.stats, cancelled: 0 } })];
+  it("summary: only the booked value is orange; cancellations are neutral, not red", () => {
     renderAt({ customerKey: "u:acc-1" });
-    const facts = within(screen.getByTestId("customer-card-facts")).getAllByRole("listitem").map((li) => li.textContent);
-    expect(facts).toEqual(["custSince", "custAverageLine"]);
+    const values = within(screen.getByTestId("customer-card-summary")).getAllByTestId("customer-card-value");
+    expect(values.filter((v) => v.className.includes("text-orange-700"))).toHaveLength(1);
+    expect(values[2].className).toContain("text-orange-700");
+    expect(values[4].parentElement!.className).not.toMatch(/rose|red/);
   });
 
-  it("no priced visit: cancellations take the third column; no money anywhere", () => {
+  it("no priced visit: the money tiles go and the four that remain sit 2 × 2", () => {
     const base = card();
     pages = [card({ stats: { ...base.stats, booked_value: 0, priced_visits: 0, cancelled: 2 } })];
     renderAt({ customerKey: "u:acc-1" });
     const summary = screen.getByTestId("customer-card-summary");
+    expect(summary.className).toContain("grid-cols-2");
     const terms = within(summary).getAllByRole("term").map((el) => el.textContent);
-    expect(terms).toEqual(["custStatVisits", "custStatLastVisit", "custStatCancelled"]);
-    expect(within(summary).queryByText("custStatBookedValue")).toBeNull();
-    const facts = within(screen.getByTestId("customer-card-facts")).getAllByRole("listitem").map((li) => li.textContent);
-    expect(facts).toEqual(["custSince"]);
+    expect(terms).toEqual(["custStatVisits", "custStatLastVisit", "custStatSince", "custStatCancelled"]);
+    expect(screen.queryByRole("button", { name: "custBookedValueInfo" })).toBeNull();
   });
 
-  it("the booked-value hint is behind an info button, not printed under the number", () => {
+  it("the booked-value explanation is behind an info button inside its tile", () => {
     renderAt({ customerKey: "u:acc-1" });
     expect(screen.queryByText("custStatBookedValueHint")).toBeNull();
     const info = screen.getByRole("button", { name: "custBookedValueInfo" });
     expect(info.className).toContain("h-11");
     expect(info.className).toContain("w-11");
+    // Positioned over the tile, so it cannot change the tile's height.
+    expect(info.className).toContain("absolute");
+    const values = within(screen.getByTestId("customer-card-summary")).getAllByTestId("customer-card-value");
+    expect(values[2].parentElement!.contains(info)).toBe(true);
     fireEvent.click(info);
     expect(screen.getByText("custStatBookedValueHint")).toBeTruthy();
   });

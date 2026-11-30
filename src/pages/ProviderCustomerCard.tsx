@@ -1,6 +1,20 @@
 import { useEffect, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { CalendarClock, ChevronDown, Info, MessageCircle, Phone, Star, User } from "lucide-react";
+import {
+  CalendarCheck,
+  CalendarClock,
+  CalendarX,
+  ChevronDown,
+  History,
+  Info,
+  MessageCircle,
+  Phone,
+  Receipt,
+  Sparkles,
+  Star,
+  User,
+  Wallet,
+} from "lucide-react";
 import { useLang } from "@/contexts/LangContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProviderProfile } from "@/hooks/useProviderProfile";
@@ -13,19 +27,21 @@ import { providerDesktopPage, providerDesktopColumn } from "@/components/layout/
 import { ProviderPageTitle } from "@/components/branch/ProviderPageTitle";
 import { cn } from "@/lib/utils";
 import { daysBetween, listName } from "@/lib/customerList";
-import { cancellationsLabel, daysAgoLabel } from "@/lib/customerWording";
+import { daysAgoShort } from "@/lib/customerWording";
 import {
   bookingNotes,
+  compactDate,
   formatPrice,
   formatShekels,
   fullDate,
   historyStatus,
   shortTime,
-  summaryLayout,
+  summaryTiles,
   toAmount,
   type CardBooking,
   type HistoryStatus,
   type NoteKind,
+  type SummaryTile,
 } from "@/lib/customerCard";
 import { packageStatusClass, packageStatusLabel } from "@/lib/packageStatus";
 import type { PackageStatus } from "@/integrations/supabase/packageTypes";
@@ -165,8 +181,60 @@ export default function ProviderCustomerCard() {
             (() => {
               const name = listName(card.name, t("customerFallback"));
               const phone = card.phone?.trim() || null;
-              const summary = summaryLayout(card.stats);
               const { stats } = card;
+              const summary = summaryTiles(card.stats);
+              const tile: Record<SummaryTile, React.ReactNode> = {
+                visits: (
+                  <Tile
+                    tone="border-violet-500/20 bg-violet-500/10"
+                    icon={<CalendarCheck className="h-3 w-3 text-violet-600" />}
+                    label={t("custStatVisits")}
+                    value={String(stats.visits)}
+                  />
+                ),
+                lastVisit: (
+                  <Tile
+                    tone="border-blue-500/20 bg-blue-500/10"
+                    icon={<History className="h-3 w-3 text-blue-600" />}
+                    label={t("custStatLastVisit")}
+                    value={stats.last_past_visit ? daysAgoShort(daysBetween(stats.last_past_visit, todayStr), lang) : "—"}
+                  />
+                ),
+                value: (
+                  <Tile
+                    tone="border-accent/20 bg-accent/10"
+                    icon={<Wallet className="h-3 w-3 text-orange-700" />}
+                    label={t("custStatBookedValue")}
+                    value={<bdi dir="ltr">{formatShekels(summary.money?.total ?? 0)}</bdi>}
+                    valueClass="text-orange-700"
+                    info={{ label: t("custBookedValueInfo"), text: t("custStatBookedValueHint") }}
+                  />
+                ),
+                since: (
+                  <Tile
+                    tone="border-emerald-500/20 bg-emerald-500/10"
+                    icon={<Sparkles className="h-3 w-3 text-emerald-600" />}
+                    label={t("custStatSince")}
+                    value={stats.first_visit ? <bdi dir="ltr">{compactDate(stats.first_visit)}</bdi> : "—"}
+                  />
+                ),
+                cancelled: (
+                  <Tile
+                    tone="border-border bg-white/50"
+                    icon={<CalendarX className="h-3 w-3 text-foreground/60" />}
+                    label={t("custStatCancelled")}
+                    value={String(stats.cancelled)}
+                  />
+                ),
+                average: (
+                  <Tile
+                    tone="border-amber-500/20 bg-amber-500/10"
+                    icon={<Receipt className="h-3 w-3 text-amber-700" />}
+                    label={t("custStatAverage")}
+                    value={<bdi dir="ltr">{formatShekels(summary.money?.average ?? 0)}</bdi>}
+                  />
+                ),
+              };
               return (
                 <>
                   {/* ── Hero ─────────────────────────────────────────────── */}
@@ -242,51 +310,14 @@ export default function ProviderCustomerCard() {
                   {/* ── Summary ──────────────────────────────────────────── */}
                   <section className="mt-6">
                     <SectionLabel className={label}>{t("custSummary")}</SectionLabel>
-                    <div data-testid="customer-card-summary" className="mt-2.5 glass-card-md rounded-2xl p-4">
-                      <dl className="grid grid-cols-3 gap-2">
-                        <Figure label={t("custStatVisits")} value={String(stats.visits)} />
-                        <Figure
-                          label={t("custStatLastVisit")}
-                          value={
-                            stats.last_past_visit
-                              ? daysAgoLabel(daysBetween(stats.last_past_visit, todayStr), lang)
-                              : "—"
-                          }
-                          sub={stats.last_past_visit ? <bdi dir="ltr">{fullDate(stats.last_past_visit)}</bdi> : undefined}
-                        />
-                        {summary.money ? (
-                          <Figure
-                            label={t("custStatBookedValue")}
-                            info={{ label: t("custBookedValueInfo"), text: t("custStatBookedValueHint") }}
-                            value={<bdi dir="ltr">{formatShekels(summary.money.total)}</bdi>}
-                            valueClass="text-orange-700"
-                          />
-                        ) : (
-                          <Figure label={t("custStatCancelled")} value={String(stats.cancelled)} />
-                        )}
-                      </dl>
-
-                      {(stats.first_visit || summary.cancelledInLine || summary.money) && (
-                        <ul
-                          data-testid="customer-card-facts"
-                          className="mt-3.5 flex flex-wrap gap-x-4 gap-y-1 border-t border-border/50 pt-3 text-[13px] text-foreground/70"
-                        >
-                          {stats.first_visit && (
-                            <li className="whitespace-nowrap">
-                              {t("custSince").replace("{date}", fullDate(stats.first_visit))}
-                            </li>
-                          )}
-                          {summary.cancelledInLine && (
-                            <li className="whitespace-nowrap">{cancellationsLabel(stats.cancelled, lang)}</li>
-                          )}
-                          {summary.money && (
-                            <li className="whitespace-nowrap">
-                              {t("custAverageLine").replace("{amount}", formatShekels(summary.money.average))}
-                            </li>
-                          )}
-                        </ul>
-                      )}
-                    </div>
+                    <dl
+                      data-testid="customer-card-summary"
+                      className={cn("mt-2.5 grid gap-2", summary.columns === 3 ? "grid-cols-3" : "grid-cols-2")}
+                    >
+                      {summary.tiles.map((k) => (
+                        <div key={k} className="min-w-0">{tile[k]}</div>
+                      ))}
+                    </dl>
                   </section>
 
                   {/* ── Favourite services ───────────────────────────────── */}
@@ -439,43 +470,53 @@ function HeroAction({
 }
 
 /**
- * One key figure of the summary card: a small label above a strong value.
- * `info` adds a 44px info button beside the label that opens the app's
- * popover with a one-line explanation.
+ * One compact summary tile — the Statistics page's tile, smaller.
+ *
+ * Every tile is the same fixed height, and every value the same size and
+ * weight on ONE line: a small icon and the label on top, the value under it.
+ * `info` adds an info button on the label line. Its 44px tap target is
+ * positioned over the tile's corner, so it never changes the tile's height.
  */
-function Figure({
+function Tile({
+  tone,
+  icon,
   label,
   value,
-  sub,
   valueClass,
   info,
 }: {
+  tone: string;
+  icon: React.ReactNode;
   label: string;
   value: React.ReactNode;
-  sub?: React.ReactNode;
   valueClass?: string;
   info?: { label: string; text: string };
 }) {
   return (
-    <div className="min-w-0">
-      <dt className="flex min-h-5 items-center gap-0.5 text-[13px] leading-tight text-foreground/70">
+    <div className={cn("relative h-[4.25rem] rounded-2xl border px-2 py-2.5", tone)}>
+      <dt className="flex h-5 items-center gap-1 whitespace-nowrap text-[13px] leading-5 text-foreground/70">
+        <span aria-hidden className="shrink-0">{icon}</span>
         <span>{label}</span>
-        {info && (
-          <Popover>
-            <PopoverTrigger
-              aria-label={info.label}
-              className="-my-3.5 -me-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
-            >
-              <Info aria-hidden className="h-4 w-4" />
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-64 rounded-xl p-3 text-sm text-foreground">
-              {info.text}
-            </PopoverContent>
-          </Popover>
-        )}
       </dt>
-      <dd className={cn("mt-1.5 break-words text-lg font-bold leading-tight text-foreground", valueClass)}>{value}</dd>
-      {sub && <dd className="mt-0.5 text-[13px] text-foreground/70">{sub}</dd>}
+      <dd
+        data-testid="customer-card-value"
+        className={cn("mt-0.5 whitespace-nowrap text-[17px] font-bold leading-6 text-foreground", valueClass)}
+      >
+        {value}
+      </dd>
+      {info && (
+        <Popover>
+          <PopoverTrigger
+            aria-label={info.label}
+            className="absolute -top-0.5 end-[-0.4rem] flex h-11 w-11 items-center justify-center rounded-full text-foreground/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+          >
+            <Info aria-hidden className="h-3.5 w-3.5" />
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-64 rounded-xl p-3 text-sm text-foreground">
+            {info.text}
+          </PopoverContent>
+        </Popover>
+      )}
     </div>
   );
 }

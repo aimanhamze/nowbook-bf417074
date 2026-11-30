@@ -90,25 +90,25 @@ export function moneyStats(stats: Pick<CardStats, "booked_value" | "priced_visit
   return { total: Math.round(total), average: Math.round(total / stats.priced_visits) };
 }
 
+export type SummaryTile = "visits" | "lastVisit" | "value" | "since" | "cancelled" | "average";
+
 /**
- * How the summary card lays itself out. It always has THREE key figures:
- * visits, last visit, and a third that depends on money —
- *   a priced visit exists → the booked value; cancellations (when there are
- *                           any) and the average go to the quiet line below
- *   no priced visit       → the cancellations count takes the third column,
- *                           and is therefore not repeated in the line below
+ * The summary tiles, in reading order, and how many columns they sit in.
+ *   a priced visit exists → six tiles, 3 × 2:
+ *        visits · last visit · booked value
+ *        customer since · cancellations · average per visit
+ *   no priced visit       → the two money tiles are left out and the four
+ *                           that remain sit 2 × 2, so no row is ever ragged
  */
-export function summaryLayout(stats: Pick<CardStats, "booked_value" | "priced_visits" | "cancelled">): {
-  third: "value" | "cancelled";
+export function summaryTiles(stats: Pick<CardStats, "booked_value" | "priced_visits">): {
+  columns: 2 | 3;
+  tiles: SummaryTile[];
   money: { total: number; average: number } | null;
-  cancelledInLine: boolean;
 } {
   const money = moneyStats(stats);
-  return {
-    third: money ? "value" : "cancelled",
-    money,
-    cancelledInLine: !!money && stats.cancelled > 0,
-  };
+  return money
+    ? { columns: 3, tiles: ["visits", "lastVisit", "value", "since", "cancelled", "average"], money }
+    : { columns: 2, tiles: ["visits", "lastVisit", "since", "cancelled"], money: null };
 }
 
 /** "₪1,440" — whole shekels, digits always Latin. */
@@ -159,6 +159,11 @@ export function bookingNotes(
 /** "27.11.2026" from "2026-11-27". */
 export function fullDate(d: string): string {
   return `${Number(d.slice(8, 10))}.${Number(d.slice(5, 7))}.${d.slice(0, 4)}`;
+}
+
+/** "20.10.26" from "2026-10-20" — for a tile, where the full year does not fit. */
+export function compactDate(d: string): string {
+  return `${Number(d.slice(8, 10))}.${Number(d.slice(5, 7))}.${d.slice(2, 4)}`;
 }
 
 /** "14:30" from "14:30" or "14:30:00". */

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { cancellationsLabel, daysAgoLabel, visitsLabel } from "./customerWording";
+import { daysAgoLabel, daysAgoShort, visitsLabel } from "./customerWording";
 
 describe("daysAgoLabel — Hebrew", () => {
   it.each([
@@ -91,20 +91,34 @@ describe("visitsLabel", () => {
   });
 });
 
-describe("cancellationsLabel", () => {
-  it("Hebrew: singular form for one", () => {
-    expect(cancellationsLabel(1, "he")).toBe("ביטול אחד");
-    expect(cancellationsLabel(2, "he")).toBe("2 ביטולים");
-    expect(cancellationsLabel(7, "he")).toBe("7 ביטולים");
+describe("daysAgoShort — the tile's wording, without 'ago'", () => {
+  it.each([
+    [0, "היום"], [1, "אתמול"], [2, "יומיים"], [5, "5 ימים"],
+    [7, "שבוע"], [14, "שבועיים"], [21, "3 שבועות"],
+    [30, "חודש"], [60, "חודשיים"], [90, "3 חודשים"], [364, "12 חודשים"],
+    [365, "שנה"], [730, "שנתיים"], [1100, "3 שנים"],
+  ])("Hebrew: %i days → %s", (days, want) => {
+    expect(daysAgoShort(days, "he")).toBe(want);
   });
-  it("Arabic: one, dual, 3–10, 11 and up", () => {
-    expect(cancellationsLabel(1, "ar")).toBe("إلغاء واحد");
-    expect(cancellationsLabel(2, "ar")).toBe("إلغاءان");
-    expect(cancellationsLabel(3, "ar")).toBe("3 إلغاءات");
-    expect(cancellationsLabel(11, "ar")).toBe("11 إلغاءً");
+  it.each([
+    [0, "اليوم"], [1, "أمس"], [2, "يومين"], [3, "3 أيام"],
+    [7, "أسبوع"], [14, "أسبوعين"], [21, "3 أسابيع"],
+    [30, "شهر"], [60, "شهرين"], [90, "3 أشهر"], [330, "11 شهرًا"],
+    [365, "سنة"], [730, "سنتين"], [1100, "3 سنوات"],
+  ])("Arabic: %i days → %s", (days, want) => {
+    expect(daysAgoShort(days, "ar")).toBe(want);
   });
-  it("English", () => {
-    expect(cancellationsLabel(1, "en")).toBe("1 cancellation");
-    expect(cancellationsLabel(4, "en")).toBe("4 cancellations");
+  it.each([
+    [0, "Today"], [1, "Yesterday"], [2, "2 days"], [7, "1 week"], [14, "2 weeks"],
+    [30, "1 month"], [90, "3 months"], [365, "1 year"], [800, "2 years"],
+  ])("English: %i days → %s", (days, want) => {
+    expect(daysAgoShort(days, "en")).toBe(want);
+  });
+  it("follows the same steps as daysAgoLabel", () => {
+    for (const d of [0, 1, 2, 6, 7, 13, 14, 29, 30, 59, 60, 364, 365, 729, 730]) {
+      const long = daysAgoLabel(d, "en");
+      const short = daysAgoShort(d, "en");
+      expect(long === short || long === `${short} ago`).toBe(true);
+    }
   });
 });

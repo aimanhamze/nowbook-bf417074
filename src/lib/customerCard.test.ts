@@ -1,13 +1,14 @@
 import { describe, it, expect } from "vitest";
 import {
   bookingNotes,
+  compactDate,
   formatPrice,
   formatShekels,
   fullDate,
   historyStatus,
   moneyStats,
   shortTime,
-  summaryLayout,
+  summaryTiles,
   toAmount,
 } from "./customerCard";
 
@@ -92,23 +93,26 @@ describe("dates and times", () => {
   });
 });
 
-describe("summaryLayout — always three key figures", () => {
-  it("with a priced visit: booked value third; cancellations and average go to the line", () => {
-    expect(summaryLayout({ booked_value: 300, priced_visits: 3, cancelled: 2 })).toEqual({
-      third: "value",
+describe("summaryTiles", () => {
+  it("with a priced visit: six tiles in three columns, in reading order", () => {
+    expect(summaryTiles({ booked_value: 300, priced_visits: 3 })).toEqual({
+      columns: 3,
+      tiles: ["visits", "lastVisit", "value", "since", "cancelled", "average"],
       money: { total: 300, average: 100 },
-      cancelledInLine: true,
     });
   });
-  it("with a priced visit and no cancellations: the line omits them", () => {
-    expect(summaryLayout({ booked_value: 300, priced_visits: 3, cancelled: 0 }).cancelledInLine).toBe(false);
-  });
-  it("no priced visit: cancellations take the third column and are not repeated below", () => {
-    expect(summaryLayout({ booked_value: 0, priced_visits: 0, cancelled: 2 })).toEqual({
-      third: "cancelled",
+  it("no priced visit: the two money tiles go, the other four sit 2 × 2", () => {
+    expect(summaryTiles({ booked_value: 0, priced_visits: 0 })).toEqual({
+      columns: 2,
+      tiles: ["visits", "lastVisit", "since", "cancelled"],
       money: null,
-      cancelledInLine: false,
     });
-    expect(summaryLayout({ booked_value: 0, priced_visits: 0, cancelled: 0 }).third).toBe("cancelled");
+  });
+});
+
+describe("compactDate", () => {
+  it("day.month.two-digit year, no leading zeros on day and month", () => {
+    expect(compactDate("2026-10-20")).toBe("20.10.26");
+    expect(compactDate("2025-02-03")).toBe("3.2.25");
   });
 });
