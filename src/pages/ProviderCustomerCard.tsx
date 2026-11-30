@@ -1,0 +1,551 @@
+import { useEffect, useState } from "react";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import {
+  CalendarCheck,
+  CalendarClock,
+  CalendarX,
+  ChevronDown,
+  History,
+  MessageCircle,
+  Phone,
+  Receipt,
+  Sparkles,
+  Star,
+  User,
+  Wallet,
+} from "lucide-react";
+import { useLang } from "@/contexts/LangContext";
+import { useAuth } from "@/contexts/AuthContext";
+import { useProviderProfile } from "@/hooks/useProviderProfile";
+import { useProviderCustomerCard } from "@/hooks/useProviderCustomerCard";
+import { BackArrow } from "@/components/ui/directional-icon";
+import { Button } from "@/components/ui/button";
+import { SectionLabel } from "@/components/ui/SectionLabel";
+import { providerDesktopPage, providerDesktopColumn } from "@/components/layout/providerDesktop";
+import { ProviderPageTitle } from "@/components/branch/ProviderPageTitle";
+import { cn } from "@/lib/utils";
+import { daysBetween, listName } from "@/lib/customerList";
+import { daysAgoLabel } from "@/lib/customerWording";
+import {
+  bookingNotes,
+  formatPrice,
+  formatShekels,
+  fullDate,
+  historyStatus,
+  moneyStats,
+  shortTime,
+  toAmount,
+  type CardBooking,
+  type HistoryStatus,
+  type NoteKind,
+} from "@/lib/customerCard";
+import { packageStatusClass, packageStatusLabel } from "@/lib/packageStatus";
+import type { PackageStatus } from "@/integrations/supabase/packageTypes";
+import { toLocalDateStr } from "@/lib/providerStats";
+import { waLinkFromPhone } from "@/lib/whatsapp";
+import type { Lang, TranslationKey } from "@/lib/translations";
+
+const STATUS_LABEL: Record<HistoryStatus, TranslationKey> = {
+  done: "custStatusDone",
+  upcoming: "custStatusUpcoming",
+  pending: "custStatusPending",
+  cancelled: "custStatusCancelled",
+};
+
+// Light fill + darker text of the same hue, as the calendar's chips.
+const STATUS_CLASS: Record<HistoryStatus, string> = {
+  done: "bg-emerald-500/10 text-emerald-700",
+  upcoming: "bg-accent/10 text-orange-700",
+  pending: "bg-amber-500/15 text-amber-800",
+  cancelled: "bg-rose-500/10 text-rose-700",
+};
+
+const STATUS_DOT: Record<HistoryStatus, string> = {
+  done: "bg-emerald-500",
+  upcoming: "bg-accent",
+  pending: "bg-amber-500",
+  cancelled: "bg-rose-400",
+};
+
+const NOTE_LABEL: Record<NoteKind, TranslationKey> = {
+  treatment: "custNoteTreatment",
+  customer: "custNoteCustomer",
+  provider: "custNoteProvider",
+};
+
+const LOCALE: Record<Lang, string> = { he: "he-IL", ar: "ar", en: "en-US" };
+
+/** "יום שלישי" — the weekday of a "YYYY-MM-DD", in the page's language. */
+function weekday(d: string, lang: Lang): string {
+  const [y, m, day] = d.split("-").map(Number);
+  return new Intl.DateTimeFormat(LOCALE[lang], { weekday: "long" }).format(new Date(y, m - 1, day));
+}
+
+/** What a booking was for: its services, else its class, else the generic word. */
+const bookingTitle = (b: CardBooking, fallback: string) =>
+  b.service_names.length > 0 ? b.service_names.join(" + ") : b.class_name || fallback;
+
+// The client card ("כרטיס לקוח"). Opened from the customers list with the
+// customer's key in NAVIGATION STATE — never in the URL, because a walk-in's
+// key carries the digits of their phone number. Without that state (a hard
+// refresh, a pasted link) there is nothing to show: back to the list.
+export default function ProviderCustomerCard() {
+  const { t, lang, isRtl } = useLang();
+  const { user, isProvider } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const customerKey = (location.state as { customerKey?: string } | null)?.customerKey ?? null;
+  const { profile, isLoading: profileLoading } = useProviderProfile();
+  const { data, isLoading, isError, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } =
+    useProviderCustomerCard(customerKey);
+
+  useEffect(() => {
+    if (user && !isProvider) navigate("/", { replace: true });
+  }, [user, isProvider, navigate]);
+
+  if (!user || !isProvider) return null;
+  if (!customerKey) return <Navigate to="/customers" replace />;
+
+  if (!profileLoading && !profile) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center px-5 gap-4">
+        <p className="text-muted-foreground text-center">{t("profileNotSetup")}</p>
+        <Button onClick={() => navigate("/")}>{t("home")}</Button>
+      </div>
+    );
+  }
+
+  const card = data?.pages[0] ?? null;
+  // Loaded, and there is no such customer at this branch (the branch was
+  // switched, or their last booking was deleted): back to the list.
+  if (data && !card) return <Navigate to="/customers" replace />;
+
+  const history = data ? data.pages.flatMap((p) => p?.history ?? []) : [];
+  const todayStr = toLocalDateStr(new Date());
+  // Hebrew and Arabic take no letter-spacing and have no capitals.
+  const label = cn("text-[13px]", isRtl && "tracking-normal");
+
+  return (
+    <div
+      className={`relative min-h-screen overflow-x-clip pb-24 ${providerDesktopPage}`}
+      style={{ background: "var(--bg-atmosphere)" }}
+    >
+      {/* Warm radial accent glows — the same as the customers list. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute top-[-4rem] [inset-inline-end:-5rem] h-[24rem] w-[24rem] rounded-full blur-3xl opacity-55"
+        style={{ background: "radial-gradient(circle, hsl(24 95% 78% / 0.5) 0%, transparent 65%)" }}
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute top-[22rem] [inset-inline-start:-6rem] h-[28rem] w-[28rem] rounded-full blur-3xl opacity-45"
+        style={{ background: "radial-gradient(circle, hsl(265 60% 80% / 0.4) 0%, transparent 65%)" }}
+      />
+
+      <div className={`relative ${providerDesktopColumn}`}>
+        <header className="px-5 pt-12 pb-4">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => navigate("/customers")}
+              className="-m-2.5 flex h-11 w-11 items-center justify-center rounded-full active:scale-95"
+              aria-label={t("myCustomers")}
+            >
+              <BackArrow className="h-5 w-5" />
+            </button>
+            <ProviderPageTitle className="text-xl font-bold flex-1">{t("custCardTitle")}</ProviderPageTitle>
+          </div>
+        </header>
+
+        <div className="px-5">
+          {isLoading || profileLoading ? (
+            <div aria-busy="true">
+              <div className="h-48 rounded-3xl bg-muted animate-pulse" />
+              <div className="mt-5 grid grid-cols-2 gap-3">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="h-24 rounded-2xl bg-muted animate-pulse" />
+                ))}
+              </div>
+            </div>
+          ) : isError || !card ? (
+            <div className="glass-card rounded-2xl p-8 flex flex-col items-center text-center gap-3">
+              <p className="font-semibold text-foreground">{t("custCardError")}</p>
+              <Button variant="outline" className="min-h-11" onClick={() => refetch()}>
+                {t("custCardRetry")}
+              </Button>
+            </div>
+          ) : (
+            (() => {
+              const name = listName(card.name, t("customerFallback"));
+              const phone = card.phone?.trim() || null;
+              const money = moneyStats(card.stats);
+              const { stats } = card;
+              return (
+                <>
+                  {/* ── Hero ─────────────────────────────────────────────── */}
+                  <section className="glass-card rounded-3xl px-5 py-6 flex flex-col items-center text-center">
+                    <span
+                      aria-hidden
+                      className="flex h-16 w-16 items-center justify-center rounded-full bg-accent/10 text-2xl font-black text-orange-700"
+                    >
+                      {name.placeholder ? <User className="h-8 w-8" /> : name.text.charAt(0)}
+                    </span>
+                    <h2 dir="auto" className="mt-3 max-w-full break-words text-xl font-bold leading-tight text-foreground">
+                      {name.text}
+                    </h2>
+                    <p className="mt-1 text-sm text-foreground/70">
+                      {phone ? <bdi dir="ltr">{phone}</bdi> : t("custNoPhone")}
+                    </p>
+
+                    {phone && (
+                      <div className="mt-4 flex items-start justify-center gap-6">
+                        <HeroAction
+                          href={`tel:${phone.replace(/\s/g, "")}`}
+                          label={t("custCall")}
+                          className="bg-accent/10 text-orange-700"
+                          icon={<Phone className="h-5 w-5" />}
+                        />
+                        <HeroAction
+                          href={waLinkFromPhone(phone)}
+                          external
+                          label={t("custWhatsapp")}
+                          className="bg-emerald-500/10 text-emerald-700"
+                          icon={<MessageCircle className="h-5 w-5" />}
+                        />
+                      </div>
+                    )}
+                  </section>
+
+                  {/* ── Next appointment ─────────────────────────────────── */}
+                  {card.next && (
+                    <section className="mt-6">
+                      <SectionLabel className={label}>{t("custNextAppointment")}</SectionLabel>
+                      <div className="mt-2.5 glass-card-md rounded-2xl p-4 flex items-center gap-3">
+                        <span
+                          aria-hidden
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent/10 text-orange-700"
+                        >
+                          <CalendarClock className="h-5 w-5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-semibold text-foreground">
+                            {weekday(card.next.booking_date, lang)}{" "}
+                            <bdi dir="ltr">{fullDate(card.next.booking_date)}</bdi>
+                            {" · "}
+                            <bdi dir="ltr">{shortTime(card.next.booking_time)}</bdi>
+                          </p>
+                          <p className="mt-0.5 text-[13px] text-foreground/70">
+                            <bdi>{bookingTitle(card.next, t("service"))}</bdi>
+                          </p>
+                        </div>
+                        <StatusChip status={historyStatus(card.next)} />
+                      </div>
+                    </section>
+                  )}
+
+                  {/* ── Summary ──────────────────────────────────────────── */}
+                  <section className="mt-6">
+                    <SectionLabel className={label}>{t("custSummary")}</SectionLabel>
+                    <div className="mt-2.5 grid grid-cols-2 gap-3">
+                      <Tile
+                        tone="border-violet-500/20 bg-violet-500/10"
+                        icon={<CalendarCheck className="h-4 w-4 text-violet-600" />}
+                        label={t("custStatVisits")}
+                        value={String(stats.visits)}
+                      />
+                      <Tile
+                        tone="border-rose-500/20 bg-rose-500/10"
+                        icon={<CalendarX className="h-4 w-4 text-rose-600" />}
+                        label={t("custStatCancelled")}
+                        value={String(stats.cancelled)}
+                      />
+                      <Tile
+                        tone="border-emerald-500/20 bg-emerald-500/10"
+                        icon={<Sparkles className="h-4 w-4 text-emerald-600" />}
+                        label={t("custStatFirstVisit")}
+                        value={stats.first_visit ? <bdi dir="ltr">{fullDate(stats.first_visit)}</bdi> : "—"}
+                      />
+                      <Tile
+                        tone="border-blue-500/20 bg-blue-500/10"
+                        icon={<History className="h-4 w-4 text-blue-600" />}
+                        label={t("custStatLastVisit")}
+                        value={
+                          stats.last_past_visit
+                            ? daysAgoLabel(daysBetween(stats.last_past_visit, todayStr), lang)
+                            : "—"
+                        }
+                        hint={stats.last_past_visit ? <bdi dir="ltr">{fullDate(stats.last_past_visit)}</bdi> : undefined}
+                      />
+                      {money && (
+                        <>
+                          <Tile
+                            tone="border-accent/20 bg-accent/10"
+                            icon={<Wallet className="h-4 w-4 text-orange-700" />}
+                            label={t("custStatBookedValue")}
+                            value={<bdi dir="ltr">{formatShekels(money.total)}</bdi>}
+                            valueClass="text-orange-700"
+                            hint={t("custStatBookedValueHint")}
+                          />
+                          <Tile
+                            tone="border-amber-500/20 bg-amber-500/10"
+                            icon={<Receipt className="h-4 w-4 text-amber-700" />}
+                            label={t("custStatAverage")}
+                            value={<bdi dir="ltr">{formatShekels(money.average)}</bdi>}
+                          />
+                        </>
+                      )}
+                    </div>
+                  </section>
+
+                  {/* ── Favourite services ───────────────────────────────── */}
+                  {card.services.length > 0 && (
+                    <section className="mt-6">
+                      <SectionLabel className={label}>{t("custFavourites")}</SectionLabel>
+                      <ul className="mt-2.5 flex flex-wrap gap-2">
+                        {card.services.slice(0, 3).map((s) => (
+                          <li
+                            key={s.name}
+                            className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-[13px] text-foreground"
+                          >
+                            <span dir="auto" className="min-w-0 truncate font-medium">{s.name}</span>
+                            <bdi dir="ltr" className="shrink-0 font-semibold text-orange-700">×{s.visits}</bdi>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+
+                  {/* ── History ──────────────────────────────────────────── */}
+                  <section className="mt-6">
+                    <SectionLabel className={label}>{t("custHistory")}</SectionLabel>
+                    <ol className="mt-2.5 glass-card-md rounded-2xl px-4 py-1">
+                      {history.map((b) => (
+                        <HistoryRow key={b.id} booking={b} />
+                      ))}
+                    </ol>
+                    {hasNextPage && (
+                      <button
+                        type="button"
+                        disabled={isFetchingNextPage}
+                        onClick={() => fetchNextPage()}
+                        className="mt-3 flex min-h-11 w-full items-center justify-center rounded-2xl bg-white/50 text-[13px] font-semibold text-orange-700 hover:bg-white/70 disabled:opacity-60"
+                      >
+                        {t("custShowMoreHistory")}
+                      </button>
+                    )}
+                  </section>
+
+                  {/* ── Packages ─────────────────────────────────────────── */}
+                  {card.packages.length > 0 && (
+                    <section className="mt-6">
+                      <SectionLabel className={label}>{t("packages")}</SectionLabel>
+                      <ul className="mt-2.5 glass-card-md rounded-2xl px-4">
+                        {card.packages.map((p) => {
+                          const fields = { ...p, status: p.status as PackageStatus };
+                          return (
+                            <li key={p.id} className="flex items-center gap-3 border-b border-border/50 py-3 last:border-0">
+                              <div className="min-w-0 flex-1">
+                                <p className="flex font-semibold text-foreground">
+                                  <span dir="auto" className="min-w-0 truncate">{p.template_name || t("packages")}</span>
+                                </p>
+                                <p className="mt-0.5 text-[13px] text-foreground/70">
+                                  <bdi dir="ltr">{p.entries_remaining}/{p.total_entries}</bdi> {t("entriesShort")}
+                                </p>
+                              </div>
+                              <span
+                                className={`shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-[13px] font-medium ${packageStatusClass(fields)}`}
+                              >
+                                {t(packageStatusLabel(fields) as TranslationKey)}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </section>
+                  )}
+
+                  {/* ── Reviews ──────────────────────────────────────────── */}
+                  {card.reviews.length > 0 && (
+                    <section className="mt-6">
+                      <SectionLabel className={label}>{t("reviews")}</SectionLabel>
+                      <ul className="mt-2.5 glass-card-md rounded-2xl px-4">
+                        {card.reviews.map((r) => (
+                          <li key={r.id} className="border-b border-border/50 py-3 last:border-0">
+                            <div className="flex items-center justify-between gap-3">
+                              <span
+                                role="img"
+                                aria-label={`${r.rating}/5`}
+                                className="flex gap-0.5"
+                              >
+                                {[1, 2, 3, 4, 5].map((n) => (
+                                  <Star
+                                    key={n}
+                                    aria-hidden
+                                    className={cn(
+                                      "h-4 w-4",
+                                      n <= r.rating ? "fill-amber-400 text-amber-400" : "text-foreground/20",
+                                    )}
+                                  />
+                                ))}
+                              </span>
+                              <bdi dir="ltr" className="text-[13px] text-foreground/70">
+                                {fullDate(toLocalDateStr(new Date(r.created_at)))}
+                              </bdi>
+                            </div>
+                            {r.comment && (
+                              <p className="mt-1.5 break-words text-sm text-foreground">
+                                <bdi>{r.comment}</bdi>
+                              </p>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+                </>
+              );
+            })()
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A round tinted action with its word under it. The link is the 48px circle. */
+function HeroAction({
+  href,
+  label,
+  icon,
+  className,
+  external,
+}: {
+  href: string;
+  label: string;
+  icon: React.ReactNode;
+  className: string;
+  external?: boolean;
+}) {
+  return (
+    <a
+      href={href}
+      {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+      className="group flex min-w-16 flex-col items-center gap-1.5 text-[13px] font-medium text-foreground/80 outline-none"
+    >
+      <span
+        className={cn(
+          "flex h-12 w-12 items-center justify-center rounded-full transition-transform group-active:scale-95",
+          "group-focus-visible:ring-2 group-focus-visible:ring-accent/50",
+          className,
+        )}
+      >
+        {icon}
+      </span>
+      {label}
+    </a>
+  );
+}
+
+/** One soft stat tile — the Statistics page's tile. */
+function Tile({
+  tone,
+  icon,
+  label,
+  value,
+  hint,
+  valueClass,
+}: {
+  tone: string;
+  icon: React.ReactNode;
+  label: string;
+  value: React.ReactNode;
+  hint?: React.ReactNode;
+  valueClass?: string;
+}) {
+  return (
+    <div className={cn("rounded-2xl border p-4 flex flex-col gap-1.5", tone)}>
+      <div className="flex items-center gap-2">
+        <span aria-hidden className="shrink-0">{icon}</span>
+        <span className="text-[13px] text-foreground/70">{label}</span>
+      </div>
+      <span className={cn("text-2xl font-bold leading-tight text-foreground", valueClass)}>{value}</span>
+      {hint && <span className="text-[13px] leading-snug text-foreground/70">{hint}</span>}
+    </div>
+  );
+}
+
+function StatusChip({ status }: { status: HistoryStatus }) {
+  const { t } = useLang();
+  return (
+    <span
+      className={cn(
+        "shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[13px] font-medium leading-tight",
+        STATUS_CLASS[status],
+      )}
+    >
+      {t(STATUS_LABEL[status])}
+    </span>
+  );
+}
+
+/**
+ * One booking on the timeline: date and time, what it was for, the price, a
+ * status chip — and its notes folded underneath, each with its own label.
+ */
+function HistoryRow({ booking: b }: { booking: CardBooking }) {
+  const { t } = useLang();
+  const [open, setOpen] = useState(false);
+  const status = historyStatus(b);
+  const notes = bookingNotes(b);
+  const price = toAmount(b.total_price);
+
+  return (
+    <li className="relative border-b border-border/50 py-3 ps-5 last:border-0">
+      <span aria-hidden className={cn("absolute start-0 top-[1.15rem] h-2 w-2 rounded-full", STATUS_DOT[status])} />
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-sm font-semibold text-foreground">
+          <bdi dir="ltr">{fullDate(b.booking_date)}</bdi>
+          {" · "}
+          <bdi dir="ltr">{shortTime(b.booking_time)}</bdi>
+        </span>
+        <StatusChip status={status} />
+      </div>
+      <div className="mt-1 flex items-baseline justify-between gap-3 text-[13px] text-foreground/70">
+        <bdi className="min-w-0">{bookingTitle(b, t("service"))}</bdi>
+        {price > 0 && (
+          <bdi dir="ltr" className={cn("shrink-0", status === "cancelled" && "line-through")}>
+            {formatPrice(b.total_price)}
+          </bdi>
+        )}
+      </div>
+
+      {notes.length > 0 && (
+        <>
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+            className="-ms-2 mt-1 flex min-h-11 items-center gap-1 rounded-xl px-2 text-[13px] font-medium text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+          >
+            {t("custNotes")} <bdi dir="ltr">({notes.length})</bdi>
+            <ChevronDown
+              aria-hidden
+              className={cn("h-4 w-4 transition-transform motion-reduce:transition-none", open && "rotate-180")}
+            />
+          </button>
+          {open && (
+            <dl className="mb-1 space-y-2 rounded-xl bg-white/50 p-3">
+              {notes.map((n) => (
+                <div key={n.kind}>
+                  <dt className="text-[13px] font-semibold text-foreground/70">{t(NOTE_LABEL[n.kind])}</dt>
+                  <dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-foreground">
+                    <bdi>{n.text}</bdi>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </>
+      )}
+    </li>
+  );
+}
