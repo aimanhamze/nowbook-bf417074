@@ -37,6 +37,7 @@ const ProviderCalendar = lazy(() => import("./pages/ProviderCalendar"));
 const Reviews = lazy(() => import("./pages/Reviews"));
 const ProviderQrCode = lazy(() => import("./pages/ProviderQrCode"));
 const ProviderCustomers = lazy(() => import("./pages/ProviderCustomers"));
+const ProviderCustomerCard = lazy(() => import("./pages/ProviderCustomerCard"));
 // One chunk for both staff pages: the slide between them must never suspend.
 const StaffRoutes = lazy(() => import("./pages/StaffRoutes"));
 // Academy instructors: same one-chunk-for-both-pages reason as StaffRoutes.
@@ -118,6 +119,9 @@ const App = () => (
                   <Route path="/reviews" element={<ProtectedRoute><ErrorBoundary><BranchScope><Reviews /></BranchScope></ErrorBoundary></ProtectedRoute>} />
                   <Route path="/qr-code" element={<ProtectedRoute><ErrorBoundary><BranchScope><ProviderQrCode /></BranchScope></ErrorBoundary></ProtectedRoute>} />
                   <Route path="/customers" element={<ProtectedRoute><ErrorBoundary><BranchScope><ProviderCustomers /></BranchScope></ErrorBoundary></ProtectedRoute>} />
+                  {/* The client card. The customer's key travels in navigation state,
+                      never in the URL (a walk-in's key holds their phone digits). */}
+                  <Route path="/customers/card" element={<ProtectedRoute><ErrorBoundary><BranchScope><ProviderCustomerCard /></BranchScope></ErrorBoundary></ProtectedRoute>} />
                   {/* Provider team: /staff (roster) and /staff/:id ("new" creates),
                       routed inside StaffRoutes so the two slide over each other. */}
                   <Route path="/staff/*" element={<ProtectedRoute><ErrorBoundary><BranchScope><StaffRoutes /></BranchScope></ErrorBoundary></ProtectedRoute>} />

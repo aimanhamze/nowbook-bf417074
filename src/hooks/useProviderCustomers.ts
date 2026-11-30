@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useProviderProfile } from "./useProviderProfile";
 import { isRegisteredKey } from "@/lib/customerKey";
 import { BOOKINGS_KEY, BOOKINGS_STALE_MS } from "@/lib/providerBookingsKey";
+import { foldCustomers, type CustomerRow } from "@/lib/customerList";
 
 export interface ProviderCustomer {
   /** Stable React key + dedupe identity — see lib/customerKey. */
@@ -19,15 +20,18 @@ export interface ProviderCustomer {
   lastVisit: string | null;
   /** Whether this customer has a registered account (vs. a provider-created walk-in). */
   registered: boolean;
-}
-
-/** One customer as provider_customers() returns it. */
-interface ProviderCustomerRow {
-  key: string;
-  name: string | null;
-  phone: string | null;
-  booking_count: number;
-  last_visit: string | null;
+  /** Confirmed bookings already in the past — what the product calls a visit. */
+  visits: number;
+  /** Date of the first / latest VISIT, "YYYY-MM-DD". Unlike lastVisit, never a
+   *  future or cancelled booking. */
+  firstVisit: string | null;
+  lastPastVisit: string | null;
+  /** Date of the nearest confirmed / pending booking still ahead. */
+  nextBooking: string | null;
+  /** Cancelled bookings — a count; by whom is not recorded. */
+  cancelled: number;
+  /** Sum of total_price over visits: the value BOOKED, not money collected. */
+  bookedValue: number;
 }
 
 // provider_customers is not in the generated types.ts yet (repo convention:
@@ -56,6 +60,14 @@ const db = supabase as any;
  *   - name / phone: the account's profile for an app booking, else what the
  *     provider typed on the booking.
  *
+ * Since migration 20261130000001 the function also returns the visit facts
+ * (visits, first / last past visit, next booking, cancelled, booked value) and
+ * fold_into: the registered customer an UNLINKED walk-in is the same person
+ * as. The fold is applied here (lib/customerList foldCustomers), so every
+ * reader — this page, the walk-in picker, the sell-package sheet — sees that
+ * person once. The statistics do not fold (ticket). Against the older
+ * function the new facts are simply empty: zero visits, nothing folds.
+ *
  * Scope and PII surface are UNCHANGED. The function is SECURITY INVOKER: it
  * reads bookings and profiles under this provider's own row-level security,
  * exactly as the two client queries did, and profiles are still read for
@@ -82,7 +94,7 @@ export function useProviderCustomers() {
       const { data, error } = await db.rpc("provider_customers", { p_provider_id: profile.id });
       if (error) throw error;
 
-      const customers = ((data ?? []) as ProviderCustomerRow[]).map(
+      const customers = foldCustomers((data ?? []) as CustomerRow[]).map(
         (row): ProviderCustomer => ({
           key: row.key,
           name: row.name ?? null,
@@ -92,6 +104,12 @@ export function useProviderCustomers() {
           // Derived from the KEY, as before: a person with both an app booking
           // and a linked walk-in resolves to one "u:" key and is registered.
           registered: isRegisteredKey(row.key),
+          visits: row.visits ?? 0,
+          firstVisit: row.first_visit ?? null,
+          lastPastVisit: row.last_past_visit ?? null,
+          nextBooking: row.next_booking ?? null,
+          cancelled: row.cancelled ?? 0,
+          bookedValue: row.booked_value ?? 0,
         }),
       );
 

@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Search, X, Phone, User, Users, UserPlus } from "lucide-react";
+import { Search, X, Users, UserPlus, ChevronDown } from "lucide-react";
 import { useLang } from "@/contexts/LangContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProviderProfile } from "@/hooks/useProviderProfile";
-import { useProviderCustomers } from "@/hooks/useProviderCustomers";
+import { useProviderCustomers, type ProviderCustomer } from "@/hooks/useProviderCustomers";
 import { BackArrow } from "@/components/ui/directional-icon";
 import { Button } from "@/components/ui/button";
 import { providerDesktopPage, providerDesktopColumn } from "@/components/layout/providerDesktop";
@@ -14,12 +14,49 @@ import { groupPackagesByCustomerKey } from "@/lib/packageSelection";
 import { packageStatusLabel, packageStatusClass } from "@/lib/packageStatus";
 import { SellPackageSheet } from "@/components/dashboard/SellPackageSheet";
 import { ProviderPageTitle } from "@/components/branch/ProviderPageTitle";
+import { cn } from "@/lib/utils";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { filterCustomers } from "@/lib/customerSearch";
+import {
+  CUSTOMER_FILTERS,
+  CUSTOMER_SORTS,
+  matchesFilter,
+  sortCustomers,
+  type CustomerFilter,
+  type CustomerSort,
+} from "@/lib/customerList";
+import { CustomerListRow } from "@/components/customers/CustomerListRow";
+import { toLocalDateStr } from "@/lib/providerStats";
+import type { TranslationKey } from "@/lib/translations";
 
-// Standalone provider "My Customers" page. ALL customer PII comes from the
-// single isolated hook useProviderCustomers() — this page does no profiles/
-// bookings reads of its own, only client-side search + presentation.
+/** Rows on screen at first, and added each time the end of the list is reached. */
+const PAGE_SIZE = 50;
+
+const FILTER_LABEL: Record<CustomerFilter, TranslationKey> = {
+  all: "custFilterAll",
+  new: "custFilterNew",
+  regular: "custFilterRegular",
+  lapsed: "custFilterLapsed",
+};
+
+const SORT_LABEL: Record<CustomerSort, TranslationKey> = {
+  lastVisit: "custSortLastVisit",
+  visits: "custSortVisits",
+  value: "custSortValue",
+};
+
+// Standalone provider "Customers" page. ALL customer PII comes from the single
+// isolated hook useProviderCustomers() — this page does no profiles/bookings
+// reads of its own, only client-side search, filter, sort and presentation
+// (the rules live in lib/customerList).
 export default function ProviderCustomers() {
-  const { t } = useLang();
+  const { t, isRtl } = useLang();
   const { user, isProvider } = useAuth();
   const navigate = useNavigate();
   const { profile, isLoading: profileLoading } = useProviderProfile();
@@ -33,6 +70,10 @@ export default function ProviderCustomers() {
   );
   const [sellTo, setSellTo] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<CustomerFilter>("all");
+  const [sort, setSort] = useState<CustomerSort>("lastVisit");
+  const [shown, setShown] = useState(PAGE_SIZE);
+  const moreRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (user && !isProvider) {
@@ -40,15 +81,70 @@ export default function ProviderCustomers() {
     }
   }, [user, isProvider, navigate]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return customers;
-    return customers.filter(
-      (c) =>
-        (c.name || "").toLowerCase().includes(q) ||
-        (c.phone || "").replace(/\s/g, "").includes(q.replace(/\s/g, ""))
+  const todayStr = toLocalDateStr(new Date());
+
+  // Search, filter and sort always run over the WHOLE list; only the rows put
+  // on screen are limited.
+  const matching = useMemo(
+    () =>
+      sortCustomers(
+        filterCustomers(customers, query).filter((c) => matchesFilter(c, filter, todayStr)),
+        sort,
+      ),
+    [customers, query, filter, sort, todayStr],
+  );
+
+  // A new search / filter / sort starts from the top again.
+  useEffect(() => {
+    setShown(PAGE_SIZE);
+  }, [query, filter, sort]);
+
+  const visible = matching.slice(0, shown);
+  const hasMore = matching.length > shown;
+
+  // Reaching the end of the list shows the next rows. The button it watches
+  // stays a real button, so the list also works without IntersectionObserver.
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || !hasMore || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setShown((n) => n + PAGE_SIZE);
+      },
+      { rootMargin: "400px" },
     );
-  }, [customers, query]);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, shown]);
+
+  // Fitness studios: the customer's package, or the button to sell one. It
+  // sits on the row's second line with the phone and the badge.
+  const packageChip = (c: ProviderCustomer) => {
+    // One representative package per customer, chosen by the same rule the
+    // packages tab uses (lib/packageSelection), so the two screens can never
+    // disagree.
+    const pkg = packagesByCustomer.get(c.key)?.[0];
+    if (!pkg) {
+      return (
+        <button
+          onClick={() => setSellTo(c.key)}
+          className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded-full bg-accent px-3 text-[13px] font-semibold text-accent-foreground transition-transform active:scale-95"
+        >
+          <UserPlus className="h-3.5 w-3.5" />
+          {t("sellPackage")}
+        </button>
+      );
+    }
+    const label = packageStatusLabel(pkg);
+    return (
+      <span
+        className={`rounded-full border px-2 py-0.5 text-[13px] font-medium whitespace-nowrap ${packageStatusClass(pkg)}`}
+      >
+        {t(label as never)}
+        {label === "packageActive" && ` · ${pkg.entries_remaining} ${t("entriesShort")}`}
+      </span>
+    );
+  };
 
   if (!user || !isProvider) return null;
 
@@ -61,6 +157,10 @@ export default function ProviderCustomers() {
       </div>
     );
   }
+
+  // The key travels in navigation state, never in the URL: a walk-in's key
+  // carries the digits of their phone number.
+  const openCard = (c: ProviderCustomer) => navigate("/customers/card", { state: { customerKey: c.key } });
 
   return (
     <div
@@ -80,48 +180,110 @@ export default function ProviderCustomers() {
       />
 
       <div className={`relative ${providerDesktopColumn}`}>
-        <header className="px-5 pt-12 pb-4">
+        <header className="px-5 pt-12 pb-3">
           <div className="flex items-center gap-3 mb-4">
-            <button onClick={() => navigate("/profile")} className="active:scale-95" aria-label={t("profile")}>
+            <button
+              onClick={() => navigate("/profile")}
+              className="-m-2.5 flex h-11 w-11 items-center justify-center rounded-full active:scale-95"
+              aria-label={t("profile")}
+            >
               <BackArrow className="h-5 w-5" />
             </button>
             <ProviderPageTitle className="text-xl font-bold flex-1">{t("myCustomers")}</ProviderPageTitle>
             {customers.length > 0 && (
-              <span className="text-xs font-semibold text-accent bg-accent/10 px-2.5 py-1 rounded-full">
+              <span className="text-[13px] font-semibold text-orange-700 bg-accent/10 px-2.5 py-1 rounded-full">
                 {customers.length}
               </span>
             )}
           </div>
 
-          {/* Search — name or phone, RTL, with clear button. */}
-          <div className="flex items-center gap-3 glass-card rounded-2xl px-4 py-3 transition-shadow focus-within:ring-1 focus-within:ring-accent/30">
-            <Search className="h-4 w-4 text-muted-foreground shrink-0" />
+          {/* Search — name or phone, with clear button. */}
+          <div className="flex items-center gap-3 glass-card rounded-2xl px-4 transition-shadow focus-within:ring-1 focus-within:ring-accent/30">
+            <Search className="h-4 w-4 text-foreground/60 shrink-0" />
             <input
               type="text"
               inputMode="search"
               placeholder={t("searchCustomers")}
+              aria-label={t("searchCustomers")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="flex-1 min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              className="h-12 flex-1 min-w-0 bg-transparent text-sm outline-none placeholder:text-foreground/60"
             />
             {query && (
               <button
                 onClick={() => setQuery("")}
                 aria-label={t("clear")}
-                className="shrink-0 text-muted-foreground/70 hover:text-foreground active:scale-90 transition"
+                className="-me-2.5 flex h-11 w-11 shrink-0 items-center justify-center text-foreground/60 hover:text-foreground active:scale-90 transition"
               >
                 <X className="h-4 w-4" />
               </button>
             )}
           </div>
+
+          {customers.length > 0 && (
+            <>
+              {/* Filters — the calendar's staff-filter chips. */}
+              <div
+                role="group"
+                aria-label={t("custFilterLabel")}
+                className="-mx-5 mt-3 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
+                {CUSTOMER_FILTERS.map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    aria-pressed={filter === f}
+                    onClick={() => setFilter(f)}
+                    className={cn(
+                      "flex min-h-11 shrink-0 items-center rounded-full border px-4 text-[13px] font-semibold transition-colors active:scale-95",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
+                      filter === f
+                        ? "border-transparent bg-accent text-accent-foreground shadow-sm"
+                        : "border-border bg-card text-foreground/70 hover:border-accent/40",
+                    )}
+                  >
+                    {t(FILTER_LABEL[f])}
+                  </button>
+                ))}
+              </div>
+
+              {/* Sort — one quiet control at the START side, under the first
+                  filter chip and over the list's start edge; its menu opens
+                  from that same side. The filter chips are the only orange
+                  "selected" row on the page. */}
+              <div data-testid="customers-sort" className="mt-1 flex justify-start">
+                <DropdownMenu dir={isRtl ? "rtl" : "ltr"}>
+                  <DropdownMenuTrigger
+                    className={cn(
+                      "-ms-2 flex min-h-11 items-center gap-1 rounded-xl px-2 text-[13px] text-foreground/70 transition active:scale-95 active:bg-white/60 motion-reduce:active:scale-100",
+                      "hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
+                    )}
+                  >
+                    <span>{t("custSortLabel")}:</span>
+                    <span className="font-semibold text-foreground">{t(SORT_LABEL[sort])}</span>
+                    <ChevronDown aria-hidden className="h-4 w-4" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="min-w-[11rem] rounded-xl">
+                    <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSort(v as CustomerSort)}>
+                      {CUSTOMER_SORTS.map((s) => (
+                        <DropdownMenuRadioItem key={s} value={s} className="min-h-11 text-sm">
+                          {t(SORT_LABEL[s])}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            </>
+          )}
         </header>
 
         <div className="px-5">
           {isLoading ? (
             // Skeleton rows
             <div className="glass-card-md rounded-2xl overflow-hidden">
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="flex items-center gap-3 px-3.5 py-3 border-b border-border/50 last:border-0">
+              {[0, 1, 2, 3, 4].map((i) => (
+                <div key={i} className="flex min-h-16 items-center gap-3 px-3.5 py-3 border-b border-border/50 last:border-0">
                   <div className="h-10 w-10 rounded-full bg-muted animate-pulse shrink-0" />
                   <div className="flex-1 space-y-2">
                     <div className="h-4 w-32 rounded bg-muted animate-pulse" />
@@ -137,82 +299,49 @@ export default function ProviderCustomers() {
               title={t("noCustomersYet")}
               help={t("noCustomersYetHelp")}
             />
-          ) : filtered.length === 0 ? (
-            // Empty state — search matched nothing.
-            <EmptyState
-              icon={<Search className="h-7 w-7 text-accent" />}
-              title={t("noCustomersFound")}
-              help={t("noCustomersFoundHelp")}
-            />
+          ) : matching.length === 0 ? (
+            query.trim() ? (
+              // Empty state — search matched nothing.
+              <EmptyState
+                icon={<Search className="h-7 w-7 text-accent" />}
+                title={t("noCustomersFound")}
+                help={t("noCustomersFoundHelp")}
+              />
+            ) : (
+              // Empty state — nobody in this filter.
+              <EmptyState
+                icon={<Users className="h-7 w-7 text-accent" />}
+                title={t("custFilterEmpty")}
+                help={t("custFilterEmptyHelp")}
+              />
+            )
           ) : (
-            <div className="glass-card-md rounded-2xl overflow-hidden">
-              {filtered.map((c, i) => {
-                const displayName = c.name?.trim() || t("customerFallback");
-                return (
-                  <motion.div
+            <>
+              {/* A plain list — no entrance animation: it can hold hundreds of rows. */}
+              <ul className="glass-card-md rounded-2xl overflow-hidden">
+                {visible.map((c) => (
+                  <CustomerListRow
                     key={c.key}
-                    initial={{ opacity: 0, x: 12 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: Math.min(i * 0.04, 0.4), duration: 0.3 }}
-                    className="flex items-center gap-3 px-3.5 py-3 border-b border-border/50 last:border-0"
-                  >
-                    <span className="flex items-center justify-center h-10 w-10 rounded-full bg-accent/10 text-accent shrink-0">
-                      <User className="h-5 w-5" />
-                    </span>
+                    customer={c}
+                    todayStr={todayStr}
+                    sort={sort}
+                    onOpen={() => openCard(c)}
+                    extra={isFitnessStudio ? packageChip(c) : undefined}
+                  />
+                ))}
+              </ul>
 
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-foreground truncate leading-tight">{displayName}</p>
-                      {c.phone ? (
-                        // tap-to-call: trivial tel: link, no helper needed.
-                        <a
-                          href={`tel:${c.phone.replace(/\s/g, "")}`}
-                          dir="ltr"
-                          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-accent transition mt-0.5 [text-align:start]"
-                        >
-                          <Phone className="h-3 w-3 shrink-0" />
-                          {c.phone}
-                        </a>
-                      ) : (
-                        <p className="text-xs text-muted-foreground mt-0.5">—</p>
-                      )}
-                    </div>
-
-                    <div className="flex shrink-0 flex-col items-end gap-1">
-                      <span className="text-xs font-semibold text-accent bg-accent/10 px-2.5 py-1 rounded-full whitespace-nowrap">
-                        {c.bookingCount} {t("bookingsUnit")}
-                      </span>
-                      {isFitnessStudio && (() => {
-                        // One representative package per customer, chosen by the
-                        // same rule the packages tab uses (lib/packageSelection),
-                        // so the two screens can never disagree.
-                        const pkg = packagesByCustomer.get(c.key)?.[0];
-                        if (!pkg) {
-                          return (
-                            <button
-                              onClick={() => setSellTo(c.key)}
-                              className="inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-1 text-[10px] font-semibold text-accent-foreground transition-transform active:scale-95"
-                            >
-                              <UserPlus className="h-3 w-3" />
-                              {t("sellPackage")}
-                            </button>
-                          );
-                        }
-                        const label = packageStatusLabel(pkg);
-                        return (
-                          <span
-                            className={`rounded-full border px-2 py-0.5 text-[10px] font-medium whitespace-nowrap ${packageStatusClass(pkg)}`}
-                          >
-                            {t(label as never)}
-                            {label === "packageActive" &&
-                              ` · ${pkg.entries_remaining} ${t("entriesShort")}`}
-                          </span>
-                        );
-                      })()}
-                    </div>
-                  </motion.div>
-                );
-              })}
-            </div>
+              {hasMore && (
+                <button
+                  ref={moreRef}
+                  type="button"
+                  onClick={() => setShown((n) => n + PAGE_SIZE)}
+                  className="mt-3 flex min-h-11 w-full items-center justify-center rounded-2xl bg-white/50 text-[13px] font-semibold text-orange-700 hover:bg-white/70"
+                >
+                  {t("custShowMore")}
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -236,7 +365,7 @@ function EmptyState({ icon, title, help }: { icon: React.ReactNode; title: strin
     >
       <span className="flex items-center justify-center h-14 w-14 rounded-2xl bg-accent/10">{icon}</span>
       <p className="font-semibold text-foreground">{title}</p>
-      <p className="text-sm text-muted-foreground max-w-[16rem]">{help}</p>
+      <p className="text-sm text-foreground/70 max-w-[16rem]">{help}</p>
     </motion.div>
   );
 }

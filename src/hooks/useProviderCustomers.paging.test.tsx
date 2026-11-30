@@ -21,6 +21,14 @@ type RpcRow = {
   phone: string | null;
   booking_count: number;
   last_visit: string | null;
+  // Sent by the function since 20261130000001.
+  visits?: number;
+  first_visit?: string | null;
+  last_past_visit?: string | null;
+  next_booking?: string | null;
+  cancelled?: number;
+  booked_value?: number;
+  fold_into?: string | null;
 };
 const state: { rows: RpcRow[] | null; error: { message: string } | null } = { rows: [], error: null };
 const calls: { fn: string; args: unknown }[] = [];
@@ -78,10 +86,38 @@ describe("useProviderCustomers", () => {
     ];
     const { result } = renderHook(() => useProviderCustomers(), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    // Against the function BEFORE 20261130000001 (no visit keys): the old
+    // fields are as they were, the new ones are empty.
+    const empty = { visits: 0, firstVisit: null, lastPastVisit: null, nextBooking: null, cancelled: 0, bookedValue: 0 };
     expect(result.current.data).toEqual([
-      { key: "u:acc-1", name: "Dana", phone: "0501234567", bookingCount: 3, lastVisit: "2026-11-02", registered: true },
-      { key: "p:501234568", name: "Walk In", phone: "050-1234568", bookingCount: 2, lastVisit: "2026-10-01", registered: false },
-      { key: "w:b-9", name: null, phone: null, bookingCount: 1, lastVisit: "2026-09-09", registered: false },
+      { key: "u:acc-1", name: "Dana", phone: "0501234567", bookingCount: 3, lastVisit: "2026-11-02", registered: true, ...empty },
+      { key: "p:501234568", name: "Walk In", phone: "050-1234568", bookingCount: 2, lastVisit: "2026-10-01", registered: false, ...empty },
+      { key: "w:b-9", name: null, phone: null, bookingCount: 1, lastVisit: "2026-09-09", registered: false, ...empty },
+    ]);
+  });
+
+  it("maps the visit keys, and folds a walk-in into the account it names", async () => {
+    state.rows = [
+      {
+        key: "u:acc-1", name: "Dana", phone: "+972501234567", booking_count: 3, last_visit: "2026-12-05",
+        visits: 2, first_visit: "2026-09-01", last_past_visit: "2026-11-02", next_booking: "2026-12-05",
+        cancelled: 0, booked_value: 200, fold_into: null,
+      },
+      {
+        key: "p:501234567", name: "דנה", phone: "050-1234567", booking_count: 2, last_visit: "2026-11-20",
+        visits: 1, first_visit: "2026-08-10", last_past_visit: "2026-11-20", next_booking: null,
+        cancelled: 1, booked_value: 80, fold_into: "u:acc-1",
+      },
+    ];
+    const { result } = renderHook(() => useProviderCustomers(), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual([
+      {
+        key: "u:acc-1", name: "Dana", phone: "+972501234567", registered: true,
+        bookingCount: 5, lastVisit: "2026-12-05",
+        visits: 3, firstVisit: "2026-08-10", lastPastVisit: "2026-11-20", nextBooking: "2026-12-05",
+        cancelled: 1, bookedValue: 280,
+      },
     ]);
   });
 

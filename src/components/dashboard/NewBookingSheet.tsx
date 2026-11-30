@@ -58,7 +58,34 @@ import { useCreateRecurringSeries, useSeriesPreview } from "@/hooks/useRecurring
 // slides — keeps the walk-in wizard feeling identical to the customer one.
 const SPRING = { duration: 0.5, ease: [0.16, 1, 0.3, 1] } as const;
 
-export function NewBookingSheet({ selectedDate }: { selectedDate: Date }) {
+/** A customer the sheet opens with already set (the client card's "book"). */
+export interface NewBookingPresetCustomer {
+  name: string;
+  phone: string;
+}
+
+interface NewBookingSheetProps {
+  selectedDate: Date;
+  /**
+   * CONTROLLED MODE — for a caller that opens the sheet from its own button
+   * (the client card). When `open` is passed the sheet renders no trigger of
+   * its own and reports every open/close through `onOpenChange`.
+   *
+   * When it is absent — the calendar — nothing changes: the sheet owns its
+   * state and renders its "new booking" button, exactly as before.
+   */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /**
+   * Filled into the customer step each time the sheet opens — the same name +
+   * phone text a CustomerPicker pick fills. Like a pick it links nothing: the
+   * booking is still a walk-in (user_id NULL) and link_walkin_to_account
+   * matches the phone server-side. The provider can still change it.
+   */
+  presetCustomer?: NewBookingPresetCustomer | null;
+}
+
+export function NewBookingSheet({ selectedDate, open: openProp, onOpenChange, presetCustomer }: NewBookingSheetProps) {
   const { lang, t } = useLang();
   const { profile } = useProviderProfile();
   const { services } = useProviderServices();
@@ -106,7 +133,13 @@ export function NewBookingSheet({ selectedDate }: { selectedDate: Date }) {
 
   const dateFnsLocale = lang === "he" ? he : lang === "ar" ? ar : enUS;
 
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const controlled = openProp !== undefined;
+  const open = controlled ? openProp : ownOpen;
+  const setOpen = (next: boolean) => {
+    if (!controlled) setOwnOpen(next);
+    onOpenChange?.(next);
+  };
   // 4 steps: service → month calendar → time → customer info (same calendar +
   // time-step pattern as the customer BookAppointment flow). Staff-enabled
   // providers gain a "choose staff" step after service (5 steps total) — the
@@ -180,10 +213,17 @@ export function NewBookingSheet({ selectedDate }: { selectedDate: Date }) {
     setTime("");
     setManualOpen(false);
     setManualTime("");
-    setName("");
-    setPhone("");
+    // No preset (the calendar): empty, as always. A preset with both halves
+    // arrives as a picked customer; with one half only it arrives as the
+    // search text, so the provider completes it the usual way — Create needs
+    // a name and a phone either way.
+    const presetName = presetCustomer?.name.trim() ?? "";
+    const presetPhone = presetCustomer?.phone.trim() ?? "";
+    const presetComplete = !!presetName && !!presetPhone;
+    setName(presetComplete ? presetName : "");
+    setPhone(presetComplete ? presetPhone : "");
     setCustomerView(null);
-    setCustomerQuery("");
+    setCustomerQuery(presetComplete ? "" : presetPhone || presetName);
     setNotes("");
     setNotesOpen(false);
     setWhatsappConsent(false);
@@ -580,12 +620,15 @@ export function NewBookingSheet({ selectedDate }: { selectedDate: Date }) {
   return (
     <>
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
-        <Button size="sm" className="h-8 gap-1 text-xs shrink-0">
-          <Plus className="h-3.5 w-3.5" />
-          {t("newBookingBtn")}
-        </Button>
-      </SheetTrigger>
+      {/* Controlled mode has its own button elsewhere; the calendar keeps this one. */}
+      {!controlled && (
+        <SheetTrigger asChild>
+          <Button size="sm" className="h-8 gap-1 text-xs shrink-0">
+            <Plus className="h-3.5 w-3.5" />
+            {t("newBookingBtn")}
+          </Button>
+        </SheetTrigger>
+      )}
 
       <SheetContent
         side="bottom"

@@ -21,11 +21,14 @@ vi.mock("@/contexts/LangContext", () => ({ useLang: () => ({ t: (k: string) => k
 const { CustomerPicker } = await import("./CustomerPicker");
 const { NewCustomerView } = await import("./NewCustomerView");
 const { Sheet, SheetContent } = await import("@/components/ui/sheet");
-const { rankCustomers } = await import("@/lib/customerSearch");
+const { rankCustomers, filterCustomers } = await import("@/lib/customerSearch");
 const { useVisualKeyboardUp } = await import("@/hooks/useKeyboardOpen");
 
 const c = (key: string, name: string | null, phone: string | null, bookingCount = 1, lastVisit = "2026-10-01"): ProviderCustomer =>
-  ({ key, name, phone, bookingCount, lastVisit, registered: false });
+  ({
+    key, name, phone, bookingCount, lastVisit, registered: false,
+    visits: 0, firstVisit: null, lastPastVisit: null, nextBooking: null, cancelled: 0, bookedValue: 0,
+  });
 
 class FakeViewport extends EventTarget { height = 800; offsetTop = 0; }
 let vv: FakeViewport;
@@ -196,5 +199,26 @@ describe("rankCustomers", () => {
     expect(rankCustomers(list, "zzz")).toEqual([]);
     const many = Array.from({ length: 9 }, (_, i) => c(String(i), `Dan ${i}`, null));
     expect(rankCustomers(many, "dan")).toHaveLength(5);
+  });
+});
+
+describe("filterCustomers — the customers page search", () => {
+  const list = [
+    c("1", "Dana Levi", "0541234567"),
+    c("2", "Adam", "054-999 8888"),
+    c("3", "דנה", "+972 50 111 2222"),
+  ];
+  it("an empty query keeps everyone, in the order given", () => {
+    expect(filterCustomers(list, "  ").map((x) => x.key)).toEqual(["1", "2", "3"]);
+  });
+  it("matches digits whatever the punctuation, on either side", () => {
+    expect(filterCustomers(list, "054-123").map((x) => x.key)).toEqual(["1"]);
+    expect(filterCustomers(list, "0549998").map((x) => x.key)).toEqual(["2"]);
+    expect(filterCustomers(list, "501112").map((x) => x.key)).toEqual(["3"]);
+  });
+  it("matches names, and is not capped at five", () => {
+    expect(filterCustomers(list, "dan").map((x) => x.key)).toEqual(["1"]);
+    const many = Array.from({ length: 8 }, (_, i) => c(String(i), `Dan ${i}`, null));
+    expect(filterCustomers(many, "dan")).toHaveLength(8);
   });
 });
