@@ -26,8 +26,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { providerDesktopPage, providerDesktopColumn } from "@/components/layout/providerDesktop";
 import { ProviderPageTitle } from "@/components/branch/ProviderPageTitle";
 import { cn } from "@/lib/utils";
-import { daysBetween, listName } from "@/lib/customerList";
-import { daysAgoShort } from "@/lib/customerWording";
+import { listName } from "@/lib/customerList";
 import {
   bookingNotes,
   compactDate,
@@ -125,7 +124,6 @@ export default function ProviderCustomerCard() {
   if (data && !card) return <Navigate to="/customers" replace />;
 
   const history = data ? data.pages.flatMap((p) => p?.history ?? []) : [];
-  const todayStr = toLocalDateStr(new Date());
   // Hebrew and Arabic take no letter-spacing and have no capitals.
   const label = cn("text-[13px]", isRtl && "tracking-normal");
 
@@ -197,7 +195,7 @@ export default function ProviderCustomerCard() {
                     tone="border-blue-500/20 bg-blue-500/10"
                     icon={<History className="h-3 w-3 text-blue-600" />}
                     label={t("custStatLastVisit")}
-                    value={stats.last_past_visit ? daysAgoShort(daysBetween(stats.last_past_visit, todayStr), lang) : "—"}
+                    value={stats.last_past_visit ? <bdi dir="ltr">{compactDate(stats.last_past_visit)}</bdi> : "—"}
                   />
                 ),
                 value: (

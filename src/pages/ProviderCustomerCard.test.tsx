@@ -135,6 +135,8 @@ describe("ProviderCustomerCard", () => {
     const values = within(summary).getAllByTestId("customer-card-value").map((el) => el.textContent);
     // 2026-09-01 → "1.9.26"; 180.5 over 2 priced visits → ₪181 and ₪90.
     expect(values[0]).toBe("2");
+    // Last visit is a short date, in the same format as "customer since".
+    expect(values[1]).toBe("27.11.26");
     expect(values[2]).toBe("₪181");
     expect(values[3]).toBe("1.9.26");
     expect(values[4]).toBe("1");
