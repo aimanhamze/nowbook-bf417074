@@ -24,7 +24,19 @@ const shortDate = (d: string) => `${Number(d.slice(8, 10))}.${Number(d.slice(5, 
  * The whole row opens the card: the name is the button and its ::after covers
  * the row. `extra` may hold a button of its own (sell package); it is lifted
  * above that cover, so the two never nest.
+ *
+ * PRESSED FEEDBACK — the same as the app's other list rows (the profile menu,
+ * the dashboard lists): a slight scale and a lighter tint, on the WHOLE row.
+ * It is tied to the open-button being pressed (:has), not to the row, so a
+ * tap on a button inside `extra` does not light the row up. With reduced
+ * motion the scale is dropped and the tint alone answers the tap.
+ * There is still no entrance animation: rows appear as they are.
  */
+export const ROW_PRESSED =
+  "transition-[transform,background-color] duration-150 " +
+  "[&:has([data-row-open]:active)]:scale-[0.99] [&:has([data-row-open]:active)]:bg-white/60 " +
+  "motion-reduce:transition-colors motion-reduce:[&:has([data-row-open]:active)]:scale-100";
+
 export function CustomerListRow({
   customer: c,
   todayStr,
@@ -43,7 +55,12 @@ export function CustomerListRow({
   const badge = rowBadge(c, todayStr);
 
   return (
-    <li className="relative flex min-h-16 items-center gap-3 border-b border-border/50 px-3.5 py-2.5 transition-colors last:border-0 hover:bg-white/40">
+    <li
+      className={cn(
+        "relative flex min-h-16 items-center gap-3 border-b border-border/50 px-3.5 py-2.5 last:border-0 hover:bg-white/40",
+        ROW_PRESSED,
+      )}
+    >
       <span
         aria-hidden
         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent/10 text-base font-black text-orange-700"
@@ -55,6 +72,7 @@ export function CustomerListRow({
         <div data-testid="customer-row-name" className="flex">
           <button
             type="button"
+            data-row-open=""
             onClick={onOpen}
             className={cn(
               "flex min-w-0 max-w-full text-base font-bold leading-tight text-foreground outline-none",

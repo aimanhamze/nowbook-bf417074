@@ -492,7 +492,10 @@ function HeroAction({
     <>
       <span
         className={cn(
-          "flex h-12 w-12 items-center justify-center rounded-full transition-transform group-active:scale-95",
+          // Pressed: the app's usual scale, plus a darker tint that is all
+          // that remains with reduced motion.
+          "flex h-12 w-12 items-center justify-center rounded-full transition group-active:scale-95 group-active:brightness-90",
+          "motion-reduce:group-active:scale-100",
           "group-focus-visible:ring-2 group-focus-visible:ring-accent/50",
           className,
         )}
@@ -619,7 +622,7 @@ function HistoryRow({ booking: b }: { booking: CardBooking }) {
             type="button"
             aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
-            className="-ms-2 mt-1 flex min-h-11 items-center gap-1 rounded-xl px-2 text-[13px] font-medium text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+            className="-ms-2 mt-1 flex min-h-11 items-center gap-1 rounded-xl px-2 text-[13px] font-medium text-orange-700 transition active:scale-95 active:bg-accent/10 motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
           >
             {t("custNotes")} <bdi dir="ltr">({notes.length})</bdi>
             <ChevronDown

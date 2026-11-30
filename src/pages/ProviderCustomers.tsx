@@ -247,13 +247,15 @@ export default function ProviderCustomers() {
                 ))}
               </div>
 
-              {/* Sort — one quiet control; the filter chips are the only
-                  orange "selected" row on the page. */}
-              <div className="mt-1 flex justify-end">
+              {/* Sort — one quiet control at the START side, under the first
+                  filter chip and over the list's start edge; its menu opens
+                  from that same side. The filter chips are the only orange
+                  "selected" row on the page. */}
+              <div data-testid="customers-sort" className="mt-1 flex justify-start">
                 <DropdownMenu dir={isRtl ? "rtl" : "ltr"}>
                   <DropdownMenuTrigger
                     className={cn(
-                      "-me-2 flex min-h-11 items-center gap-1 rounded-xl px-2 text-[13px] text-foreground/70",
+                      "-ms-2 flex min-h-11 items-center gap-1 rounded-xl px-2 text-[13px] text-foreground/70 transition active:scale-95 active:bg-white/60 motion-reduce:active:scale-100",
                       "hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
                     )}
                   >
@@ -261,7 +263,7 @@ export default function ProviderCustomers() {
                     <span className="font-semibold text-foreground">{t(SORT_LABEL[sort])}</span>
                     <ChevronDown aria-hidden className="h-4 w-4" />
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="min-w-[11rem] rounded-xl">
+                  <DropdownMenuContent align="start" className="min-w-[11rem] rounded-xl">
                     <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSort(v as CustomerSort)}>
                       {CUSTOMER_SORTS.map((s) => (
                         <DropdownMenuRadioItem key={s} value={s} className="min-h-11 text-sm">

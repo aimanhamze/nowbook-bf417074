@@ -101,4 +101,23 @@ describe("CustomerListRow", () => {
     expect(onSell).toHaveBeenCalledTimes(1);
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
+
+  it("pressed feedback is on the whole row, tied to the open-button — not to a button in `extra`", () => {
+    renderRow(customer(), { extra: <button>sell</button> });
+    const row = screen.getByRole("listitem");
+    // The row reacts only while the element marked data-row-open is pressed.
+    expect(row.className).toContain("[&:has([data-row-open]:active)]:scale-[0.99]");
+    expect(row.className).toContain("[&:has([data-row-open]:active)]:bg-white/60");
+    expect(row.className).not.toMatch(/(^|\s)active:/);
+    expect(screen.getByRole("button", { name: "דנה כהן" }).hasAttribute("data-row-open")).toBe(true);
+    expect(screen.getByRole("button", { name: "sell" }).hasAttribute("data-row-open")).toBe(false);
+  });
+
+  it("reduced motion keeps the tint and drops the scale; rows have no entrance animation", () => {
+    renderRow(customer());
+    const row = screen.getByRole("listitem");
+    expect(row.className).toContain("motion-reduce:[&:has([data-row-open]:active)]:scale-100");
+    expect(row.className).not.toContain("animate-");
+    expect(row.getAttribute("style")).toBeNull();
+  });
 });
