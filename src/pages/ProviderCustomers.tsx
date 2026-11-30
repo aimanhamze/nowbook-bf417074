@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Search, X, User, Users, UserPlus, ChevronDown } from "lucide-react";
+import { Search, X, Users, UserPlus, ChevronDown } from "lucide-react";
 import { useLang } from "@/contexts/LangContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProviderProfile } from "@/hooks/useProviderProfile";
 import { useProviderCustomers, type ProviderCustomer } from "@/hooks/useProviderCustomers";
-import { BackArrow, ForwardArrow } from "@/components/ui/directional-icon";
+import { BackArrow } from "@/components/ui/directional-icon";
 import { Button } from "@/components/ui/button";
 import { providerDesktopPage, providerDesktopColumn } from "@/components/layout/providerDesktop";
 import { useCustomerPackages } from "@/hooks/useCustomerPackages";
@@ -26,15 +26,12 @@ import { filterCustomers } from "@/lib/customerSearch";
 import {
   CUSTOMER_FILTERS,
   CUSTOMER_SORTS,
-  daysBetween,
-  listName,
   matchesFilter,
-  rowBadge,
   sortCustomers,
   type CustomerFilter,
   type CustomerSort,
 } from "@/lib/customerList";
-import { daysAgoLabel, visitsLabel } from "@/lib/customerWording";
+import { CustomerListRow } from "@/components/customers/CustomerListRow";
 import { toLocalDateStr } from "@/lib/providerStats";
 import type { TranslationKey } from "@/lib/translations";
 
@@ -54,15 +51,12 @@ const SORT_LABEL: Record<CustomerSort, TranslationKey> = {
   value: "custSortValue",
 };
 
-/** "4.12" — day and month of a "YYYY-MM-DD", for a date that is still ahead. */
-const shortDate = (d: string) => `${Number(d.slice(8, 10))}.${Number(d.slice(5, 7))}`;
-
 // Standalone provider "Customers" page. ALL customer PII comes from the single
 // isolated hook useProviderCustomers() — this page does no profiles/bookings
 // reads of its own, only client-side search, filter, sort and presentation
 // (the rules live in lib/customerList).
 export default function ProviderCustomers() {
-  const { t, lang, isRtl } = useLang();
+  const { t, isRtl } = useLang();
   const { user, isProvider } = useAuth();
   const navigate = useNavigate();
   const { profile, isLoading: profileLoading } = useProviderProfile();
@@ -122,6 +116,35 @@ export default function ProviderCustomers() {
     observer.observe(el);
     return () => observer.disconnect();
   }, [hasMore, shown]);
+
+  // Fitness studios: the customer's package, or the button to sell one. It
+  // sits on the row's second line with the phone and the badge.
+  const packageChip = (c: ProviderCustomer) => {
+    // One representative package per customer, chosen by the same rule the
+    // packages tab uses (lib/packageSelection), so the two screens can never
+    // disagree.
+    const pkg = packagesByCustomer.get(c.key)?.[0];
+    if (!pkg) {
+      return (
+        <button
+          onClick={() => setSellTo(c.key)}
+          className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded-full bg-accent px-3 text-[13px] font-semibold text-accent-foreground transition-transform active:scale-95"
+        >
+          <UserPlus className="h-3.5 w-3.5" />
+          {t("sellPackage")}
+        </button>
+      );
+    }
+    const label = packageStatusLabel(pkg);
+    return (
+      <span
+        className={`rounded-full border px-2 py-0.5 text-[13px] font-medium whitespace-nowrap ${packageStatusClass(pkg)}`}
+      >
+        {t(label as never)}
+        {label === "packageActive" && ` · ${pkg.entries_remaining} ${t("entriesShort")}`}
+      </span>
+    );
+  };
 
   if (!user || !isProvider) return null;
 
@@ -294,102 +317,16 @@ export default function ProviderCustomers() {
             <>
               {/* A plain list — no entrance animation: it can hold hundreds of rows. */}
               <ul className="glass-card-md rounded-2xl overflow-hidden">
-                {visible.map((c) => {
-                  const name = listName(c.name, t("customerFallback"));
-                  const badge = rowBadge(c, todayStr);
-                  return (
-                    <li key={c.key} className="flex items-stretch border-b border-border/50 last:border-0">
-                      <button
-                        type="button"
-                        onClick={() => openCard(c)}
-                        className={cn(
-                          "flex min-h-16 min-w-0 flex-1 items-center gap-3 px-3.5 py-2.5 text-start transition-colors",
-                          "hover:bg-white/40 active:bg-white/60",
-                          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/50",
-                        )}
-                      >
-                        <span
-                          aria-hidden
-                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent/10 text-base font-black text-orange-700"
-                        >
-                          {name.placeholder ? <User className="h-5 w-5" /> : name.text.charAt(0)}
-                        </span>
-
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-center gap-2">
-                            <span className="min-w-0 truncate text-base font-bold leading-tight text-foreground">
-                              {name.text}
-                            </span>
-                            {badge && (
-                              <span
-                                className={cn(
-                                  "shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[13px] font-medium leading-tight",
-                                  badge.kind === "next"
-                                    ? "bg-accent/10 text-orange-700"
-                                    : "bg-emerald-500/10 text-emerald-700",
-                                )}
-                              >
-                                {badge.kind === "next"
-                                  ? t("custBadgeNext").replace("{date}", shortDate(badge.date))
-                                  : t("custBadgeNew")}
-                              </span>
-                            )}
-                          </span>
-                          <span className="mt-1 block truncate text-[13px] text-foreground/70">
-                            {c.phone?.trim() ? <bdi dir="ltr">{c.phone}</bdi> : t("custNoPhone")}
-                          </span>
-                        </span>
-
-                        <span className="flex shrink-0 flex-col items-end gap-1">
-                          {sort === "value" && c.bookedValue > 0 ? (
-                            <bdi dir="ltr" className="text-[13px] text-foreground/70">
-                              ₪{c.bookedValue.toLocaleString("en-US")}
-                            </bdi>
-                          ) : c.visits > 0 ? (
-                            <span className="text-[13px] text-foreground/70">
-                              {visitsLabel(c.visits, lang)}
-                            </span>
-                          ) : null}
-                          <span className="text-[13px] text-foreground/70">
-                            {c.lastPastVisit
-                              ? daysAgoLabel(daysBetween(c.lastPastVisit, todayStr), lang)
-                              : t("custNoVisitsYet")}
-                          </span>
-                        </span>
-
-                        <ForwardArrow className="h-4 w-4 shrink-0 text-foreground/40" />
-                      </button>
-
-                      {isFitnessStudio && (() => {
-                        // One representative package per customer, chosen by the
-                        // same rule the packages tab uses (lib/packageSelection),
-                        // so the two screens can never disagree.
-                        const pkg = packagesByCustomer.get(c.key)?.[0];
-                        if (!pkg) {
-                          return (
-                            <button
-                              onClick={() => setSellTo(c.key)}
-                              className="my-auto me-3 inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full bg-accent px-3 text-[13px] font-semibold text-accent-foreground transition-transform active:scale-95"
-                            >
-                              <UserPlus className="h-3.5 w-3.5" />
-                              {t("sellPackage")}
-                            </button>
-                          );
-                        }
-                        const label = packageStatusLabel(pkg);
-                        return (
-                          <span
-                            className={`my-auto me-3 shrink-0 rounded-full border px-2 py-0.5 text-[13px] font-medium whitespace-nowrap ${packageStatusClass(pkg)}`}
-                          >
-                            {t(label as never)}
-                            {label === "packageActive" &&
-                              ` · ${pkg.entries_remaining} ${t("entriesShort")}`}
-                          </span>
-                        );
-                      })()}
-                    </li>
-                  );
-                })}
+                {visible.map((c) => (
+                  <CustomerListRow
+                    key={c.key}
+                    customer={c}
+                    todayStr={todayStr}
+                    sort={sort}
+                    onOpen={() => openCard(c)}
+                    extra={isFitnessStudio ? packageChip(c) : undefined}
+                  />
+                ))}
               </ul>
 
               {hasMore && (
