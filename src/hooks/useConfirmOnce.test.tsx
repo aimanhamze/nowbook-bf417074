@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useConfirmOnce } from "./useConfirmOnce";
+import { FOLLOW_UP_CAP_MS, useConfirmOnce } from "./useConfirmOnce";
 
 /**
  * Guards the double-tap fix on the booking confirm button. PROD showed a saved
@@ -147,6 +147,73 @@ describe("useConfirmOnce", () => {
     await waitFor(() => expect(finish).toHaveBeenCalledTimes(1));
     expect(logged).toHaveBeenCalledWith(expect.any(String), boom);
     expect(button().disabled).toBe(true);
+  });
+
+  describe("follow-up time cap", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const tap = async () => {
+      // Flushes the save stage's microtasks; no timers are advanced.
+      await act(async () => { fireEvent.click(button()); });
+    };
+
+    it("follow-ups that resolve quickly navigate immediately, not at the cap", async () => {
+      vi.useFakeTimers();
+      const finish = vi.fn();
+      render(<Harness stages={{ save: async () => true, afterSave: async () => {}, finish }} />);
+
+      await tap();
+      expect(finish).toHaveBeenCalledTimes(1);
+      // The cap timer was cleared: nothing is left to fire a second finish.
+      expect(vi.getTimerCount()).toBe(0);
+      await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_UP_CAP_MS * 2); });
+      expect(finish).toHaveBeenCalledTimes(1);
+    });
+
+    it("follow-ups that never resolve navigate at 5 seconds", async () => {
+      vi.useFakeTimers();
+      const finish = vi.fn();
+      const never = new Promise<void>(() => {});
+      render(<Harness stages={{ save: async () => true, afterSave: () => never, finish }} />);
+
+      await tap();
+      await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_UP_CAP_MS - 1); });
+      expect(finish).not.toHaveBeenCalled();
+      expect(button().disabled).toBe(true);
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(finish).toHaveBeenCalledTimes(1);
+      expect(button().disabled).toBe(true);
+    });
+
+    it("follow-ups that reject after the cap are logged and do not navigate again", async () => {
+      vi.useFakeTimers();
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      const unhandled = vi.fn();
+      process.on("unhandledRejection", unhandled);
+      const followUps = deferred<void>();
+      const finish = vi.fn();
+      render(<Harness stages={{ save: async () => true, afterSave: () => followUps.promise, finish }} />);
+
+      await tap();
+      await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_UP_CAP_MS); });
+      expect(finish).toHaveBeenCalledTimes(1);
+      expect(logged).not.toHaveBeenCalled();
+
+      const late = new Error("send-push failed late");
+      await act(async () => { followUps.reject(late); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(FOLLOW_UP_CAP_MS); });
+      // Node reports unhandled rejections on a macrotask; give it one.
+      vi.useRealTimers();
+      await new Promise((r) => setTimeout(r, 0));
+      process.off("unhandledRejection", unhandled);
+
+      expect(logged).toHaveBeenCalledWith(expect.any(String), late);
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(finish).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("a save stage that throws releases the button instead of leaving a spinner", async () => {
