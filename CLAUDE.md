@@ -60,6 +60,11 @@ Supabase's default privileges grant new objects in `public` to `anon` and `authe
 - **Every VERIFY** asserts the result with `has_function_privilege` / `has_table_privilege` for `anon`, `authenticated` and `service_role`.
 - `SECURITY DEFINER` functions pin `search_path` and check `auth.uid()` / ownership inside: the grant is not the only guard.
 
+### Booking conflicts — `prevent_booking_conflicts()`
+- It **must be `SECURITY DEFINER`** (with `search_path` pinned). Customers cannot read each other's bookings under RLS, so as an invoker function its overlap queries see nothing for a customer insert and it lets two customers book the same slot.
+- **Booking-conflict behaviour may be tested on DEV only after `supabase/scripts/dev_only_parity_prevent_booking_conflicts.sql` has been applied there** (its §A.2 hash must equal PROD's). Before that, DEV runs a different, invoker body and proves nothing about PROD.
+- PROD's body is in **no repo migration**; the newest one in the repo (`20260830000002`) is a different, invoker version. Any migration that replaces this function must start from PROD's live definition, not from the repo.
+
 ### Contexts (`src/contexts/`)
 - `AuthContext` — session, user object, role detection; wrap all authenticated UI
 - `LangContext` — active language (`he`/`ar`/`en`), RTL/LTR direction, `t()` translation lookup. Hebrew is the default and is RTL.
