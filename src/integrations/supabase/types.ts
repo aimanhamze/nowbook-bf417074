@@ -26,13 +26,14 @@ export type Database = {
           session_date: string
           start_time: string
         }
+        ComputedFields: never
         Insert: {
           course_id: string
           created_at?: string
           end_time: string
           id?: string
           instructor_id: string
-          period?: unknown
+          period?: never
           provider_id: string
           session_date: string
           start_time: string
@@ -43,7 +44,7 @@ export type Database = {
           end_time?: string
           id?: string
           instructor_id?: string
-          period?: unknown
+          period?: never
           provider_id?: string
           session_date?: string
           start_time?: string
@@ -83,6 +84,7 @@ export type Database = {
           provider_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           cancellation_hours?: number
@@ -145,6 +147,7 @@ export type Database = {
           photo_url: string | null
           provider_id: string
         }
+        ComputedFields: never
         Insert: {
           bio?: string | null
           created_at?: string
@@ -201,6 +204,7 @@ export type Database = {
           user_id: string | null
           whatsapp_consent: boolean
         }
+        ComputedFields: never
         Insert: {
           booking_date: string
           booking_time: string
@@ -296,6 +300,7 @@ export type Database = {
           notification_id: string | null
           registration_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           event: string
@@ -330,6 +335,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           cancelled_by?: string | null
           course_id: string
@@ -379,6 +385,7 @@ export type Database = {
           total_entries: number
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           activated_at?: string | null
           created_at?: string | null
@@ -435,6 +442,7 @@ export type Database = {
           provider_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -468,6 +476,7 @@ export type Database = {
           url: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           body?: string | null
           created_at?: string
@@ -509,6 +518,7 @@ export type Database = {
           user_agent_hash: string | null
           verified_at: string | null
         }
+        ComputedFields: never
         Insert: {
           attempt_count?: number
           code_hash: string
@@ -560,6 +570,7 @@ export type Database = {
           updated_at: string | null
           validity_days: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           description?: string | null
@@ -606,6 +617,7 @@ export type Database = {
           note: string | null
           performed_by: string | null
         }
+        ComputedFields: never
         Insert: {
           action_type: string
           booking_id?: string | null
@@ -656,6 +668,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -691,6 +704,7 @@ export type Database = {
           repeat_every_weeks: number
           start_time: string
         }
+        ComputedFields: never
         Insert: {
           break_end?: string | null
           break_start?: string | null
@@ -732,6 +746,7 @@ export type Database = {
           provider_id: string
           reason: string | null
         }
+        ComputedFields: never
         Insert: {
           blocked_date: string
           id?: string
@@ -769,6 +784,7 @@ export type Database = {
           start_time: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           class_name: string
           class_type: string
@@ -819,6 +835,7 @@ export type Database = {
           provider_id: string
           start_time: string
         }
+        ComputedFields: never
         Insert: {
           break_end?: string | null
           break_start?: string | null
@@ -860,6 +877,7 @@ export type Database = {
           sort_order: number | null
           url: string
         }
+        ComputedFields: never
         Insert: {
           caption?: string | null
           created_at?: string | null
@@ -916,6 +934,7 @@ export type Database = {
           service_colors_enabled: boolean
           show_prices: boolean
           slot_interval_minutes: number
+          slug: string | null
           social_links: Json | null
           staff_enabled: boolean
           treatment_notes_enabled: boolean
@@ -928,6 +947,7 @@ export type Database = {
           whatsapp_reminder_enabled: boolean
           whatsapp_reminder_hours: number
         }
+        ComputedFields: never
         Insert: {
           about?: string | null
           address?: string | null
@@ -957,6 +977,7 @@ export type Database = {
           service_colors_enabled?: boolean
           show_prices?: boolean
           slot_interval_minutes?: number
+          slug?: string | null
           social_links?: Json | null
           staff_enabled?: boolean
           treatment_notes_enabled?: boolean
@@ -998,6 +1019,7 @@ export type Database = {
           service_colors_enabled?: boolean
           show_prices?: boolean
           slot_interval_minutes?: number
+          slug?: string | null
           social_links?: Json | null
           staff_enabled?: boolean
           treatment_notes_enabled?: boolean
@@ -1033,6 +1055,7 @@ export type Database = {
           sort_order: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           color?: string
           created_at?: string
@@ -1092,6 +1115,7 @@ export type Database = {
           session_date: string
           session_time: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -1125,6 +1149,33 @@ export type Database = {
           },
         ]
       }
+      provider_slug_history: {
+        Row: {
+          provider_id: string
+          retired_at: string
+          slug: string
+        }
+        ComputedFields: never
+        Insert: {
+          provider_id: string
+          retired_at?: string
+          slug: string
+        }
+        Update: {
+          provider_id?: string
+          retired_at?: string
+          slug?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "provider_slug_history_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "provider_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       provider_staff: {
         Row: {
           created_at: string
@@ -1134,6 +1185,7 @@ export type Database = {
           name: string
           provider_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           display_order?: number
@@ -1170,6 +1222,7 @@ export type Database = {
           staff_id: string
           start_time: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           day_of_week: number
@@ -1205,6 +1258,7 @@ export type Database = {
           provider_id: string
           staff_id: string
         }
+        ComputedFields: never
         Insert: {
           blocked_date: string
           created_at?: string
@@ -1234,6 +1288,7 @@ export type Database = {
           service_id: string
           staff_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           provider_id: string
@@ -1272,6 +1327,7 @@ export type Database = {
           p256dh: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           auth: string
           created_at?: string
@@ -1302,6 +1358,7 @@ export type Database = {
           staff_id: string | null
           weekday: number
         }
+        ComputedFields: never
         Insert: {
           booking_time: string
           created_at?: string
@@ -1360,6 +1417,7 @@ export type Database = {
           scope: string
           series_id: string
         }
+        ComputedFields: never
         Insert: {
           cancelled_count: number
           created_at?: string
@@ -1417,6 +1475,7 @@ export type Database = {
           rating: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           booking_id?: string | null
           comment?: string | null
@@ -1461,6 +1520,7 @@ export type Database = {
           id: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           access_token: string
           expires_at: string
@@ -1481,6 +1541,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -1512,6 +1573,7 @@ export type Database = {
           wants_evening: boolean
           wants_morning: boolean
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           ended_at?: string | null
@@ -1592,6 +1654,7 @@ export type Database = {
           service_ids: string[] | null
           staff_id: string | null
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           booking_date?: string | null
@@ -1652,6 +1715,7 @@ export type Database = {
           updated_at: string
           waitlist_entry_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           error_code?: string | null
@@ -1723,6 +1787,7 @@ export type Database = {
           template_name: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           booking_id: string
           created_at?: string
@@ -1783,7 +1848,7 @@ export type Database = {
         }[]
       }
       admin_dashboard_counts: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           bookings_last_week: number
           bookings_this_week: number
@@ -1796,7 +1861,7 @@ export type Database = {
         }[]
       }
       admin_pending_bookings: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           booking_date: string
           booking_id: string
@@ -1808,7 +1873,7 @@ export type Database = {
         }[]
       }
       admin_provider_booking_counts: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           bookings_count: number
           business_name: string
@@ -1816,7 +1881,7 @@ export type Database = {
         }[]
       }
       admin_provider_last_logins: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           last_sign_in_at: string
           user_id: string
@@ -1835,7 +1900,7 @@ export type Database = {
         }[]
       }
       admin_today_bookings: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           booking_date: string
           booking_id: string
@@ -1860,6 +1925,10 @@ export type Database = {
           r_first_booking_id: string
           r_first_date: string
         }[]
+      }
+      check_provider_slug: {
+        Args: { p_provider_id: string; p_slug: string }
+        Returns: string
       }
       create_recurring_series: {
         Args: {
@@ -1944,8 +2013,8 @@ export type Database = {
         Returns: boolean
       }
       is_my_customer: { Args: { p_user_id: string }; Returns: boolean }
-      link_my_walkins: { Args: never; Returns: number }
-      otp_cleanup: { Args: never; Returns: number }
+      link_my_walkins: { Args: Record<PropertyKey, never>; Returns: number }
+      otp_cleanup: { Args: Record<PropertyKey, never>; Returns: number }
       otp_create_request: {
         Args: {
           p_code_hash: string
@@ -2112,12 +2181,33 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      provider_customer_card: {
+        Args: {
+          p_history_offset?: number
+          p_key: string
+          p_provider_id: string
+        }
+        Returns: Json
+      }
       provider_customers: { Args: { p_provider_id: string }; Returns: Json }
+      provider_slug_problem: { Args: { p_slug: string }; Returns: string }
+      provider_slug_reserved_words: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
       recurring_series_service_eligible: {
         Args: { p_provider_id: string; p_service_id: string; p_today: string }
         Returns: boolean
       }
       register_for_course: { Args: { p_course_id: string }; Returns: string }
+      resolve_provider_slug: {
+        Args: { p_slug: string }
+        Returns: {
+          is_current: boolean
+          provider_id: string
+          slug: string
+        }[]
+      }
       save_date_openings: {
         Args: {
           p_break_end?: string
@@ -2130,7 +2220,10 @@ export type Database = {
         }
         Returns: number
       }
-      unread_notification_count: { Args: never; Returns: number }
+      unread_notification_count: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       waitlist_candidates: {
         Args: { p_event_ids: number[] }
         Returns: {
@@ -2204,7 +2297,7 @@ export type Database = {
         Returns: string
       }
       waitlist_housekeeping: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           expired: number
           fulfilled: number

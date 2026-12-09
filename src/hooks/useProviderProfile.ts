@@ -63,6 +63,35 @@ export function useProviderProfile() {
     },
   });
 
+  // The short link's name (ehjezly.co.il/{slug}). A plain UPDATE of the one
+  // column on the active branch's row — never through upsertProfile, whose
+  // whole-profile payload must not carry a slug. The database decides: the
+  // trg_provider_slug_guard trigger raises SLUG_INVALID / SLUG_RESERVED /
+  // SLUG_TAKEN and the unique index 23505 (lib/providerSlugInput.slugRefusal
+  // maps them). The previous slug moves to history and keeps redirecting.
+  const updateSlug = useMutation({
+    mutationFn: async (slug: string) => {
+      if (!user) throw new Error("Not authenticated");
+      if (!profileId) throw new Error("No provider profile");
+      const { data, error } = await supabase
+        .from("provider_profiles")
+        .update({ slug })
+        .eq("id", profileId)
+        .select("id");
+      if (error) throw error;
+      // RLS turns a write to a row that is not the caller's into "0 rows", not
+      // an error: without this the sheet would report a save that did not happen.
+      if (!data || data.length === 0) throw new Error("Slug was not saved");
+    },
+    onSuccess: () => {
+      // The dashboard row and QR page read provider-profile, the public page's
+      // share button reads all-providers, and /{slug} reads provider-slug.
+      queryClient.invalidateQueries({ queryKey: ["provider-profile", user?.id] });
+      queryClient.invalidateQueries({ queryKey: ["all-providers"] });
+      queryClient.invalidateQueries({ queryKey: ["provider-slug"] });
+    },
+  });
+
   const updateBookingApproval = useMutation({
     mutationFn: async (value: boolean) => {
       if (!user) throw new Error("Not authenticated");
@@ -509,6 +538,7 @@ export function useProviderProfile() {
     isLoading: branchesQuery.isLoading,
     error: branchesQuery.error,
     upsertProfile,
+    updateSlug,
     updateBookingApproval,
     updateTreatmentNotesEnabled,
     updateShowPrices,

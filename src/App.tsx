@@ -17,6 +17,7 @@ import { BranchScope } from "@/components/branch/BranchScope";
 const Index = lazy(() => import("./pages/Index"));
 const Explore = lazy(() => import("./pages/Explore"));
 const ProviderDetail = lazy(() => import("./pages/ProviderDetail"));
+const ProviderBySlug = lazy(() => import("./pages/ProviderBySlug"));
 const BookAppointment = lazy(() => import("./pages/BookAppointment"));
 const CoursePage = lazy(() => import("./pages/CoursePage"));
 const BookingConfirmed = lazy(() => import("./pages/BookingConfirmed"));
@@ -140,6 +141,12 @@ const App = () => (
                   {/* Public on purpose: a Meta Business Verification reviewer
                       must reach the policy without an account. No guard. */}
                   <Route path="/privacy" element={<ErrorBoundary><Privacy /></ErrorBoundary>} />
+                  {/* A provider's short link: /b-active. Every route above wins
+                      over it (a static segment outranks a dynamic one), and
+                      the database refuses their names as slugs. A new
+                      top-level route must also go into TOP_LEVEL_ROUTE_SEGMENTS
+                      and the reserved list — providerSlugRoute.test.ts checks. */}
+                  <Route path="/:slug" element={<ErrorBoundary><ProviderBySlug /></ErrorBoundary>} />
                   <Route path="*" element={<NotFound />} />
                 </Routes>
               </Suspense>

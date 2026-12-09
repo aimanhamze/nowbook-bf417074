@@ -7,6 +7,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { usePendingCount } from "@/hooks/useProviderBookings";
 import { useKeyboardOpen } from "@/hooks/useKeyboardOpen";
 import { useUnreadNotificationCount } from "@/hooks/useUnreadNotificationCount";
+import { isProviderSlugPath } from "@/lib/providerSlugRoute";
 
 export function BottomNav() {
   const location = useLocation();
@@ -19,7 +20,12 @@ export function BottomNav() {
   const { isProvider, isAdmin } = useAuth();
 
   // Full-screen pages render no bar at all (see the early return below).
-  const hidden = location.pathname.startsWith("/provider/") || location.pathname === "/nearby";
+  // A provider's short link (/b-active) is the provider page under another
+  // address, so it hides the bar exactly as /provider/* does.
+  const hidden =
+    location.pathname.startsWith("/provider/") ||
+    location.pathname === "/nearby" ||
+    isProviderSlugPath(location.pathname);
 
   // Provider-only: count of bookings awaiting approval. Returns 0 (no fetch)
   // for customers/logged-out, so it's safe to call unconditionally here.

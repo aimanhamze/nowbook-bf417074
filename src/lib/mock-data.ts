@@ -20,6 +20,9 @@ export interface Provider {
   // Owner's auth user id (provider_profiles.user_id). Branches of one owner
   // share it; the provider page uses it to list "Other branches".
   ownerId: string;
+  // Short link (provider_profiles.slug): ehjezly.co.il/{slug}. null/absent =
+  // none. Only lib/providerPublicUrl turns it into a link.
+  slug?: string | null;
   name: Record<Lang, string>;
   category: string;
   rating: number;

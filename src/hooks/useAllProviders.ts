@@ -60,6 +60,8 @@ export interface DbProvider {
   // Waiting-list opt-in (20261017000001 migration; same typed-here-before-regen
   // convention).
   waitlist_enabled?: boolean;
+  // Short link (20261209000001). Arrives with the select("*") below.
+  slug?: string | null;
 }
 
 export interface DbService {
@@ -102,6 +104,7 @@ export function dbProviderToProvider(dbp: DbProvider, services: DbService[], rev
     // section silently vanish — keep an owner-group key (an opaque one is
     // fine) or derive siblings server-side when that ticket lands.
     ownerId: dbp.user_id,
+    slug: dbp.slug ?? null,
     name,
     category: dbp.category || "barber",
     rating: dbp.average_rating ?? 0,
