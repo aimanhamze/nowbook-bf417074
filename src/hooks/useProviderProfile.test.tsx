@@ -16,6 +16,8 @@ type Call = { table: string; op: string; args: unknown[]; q: number };
 let queryCounter = 0;
 const calls: Call[] = [];
 let rows: Array<{ id: string; user_id: string; business_name: string; created_at: string }> = [];
+// What a write resolves to (updateSlug asks for the written row back).
+let writeResult: { data: unknown; error: unknown } = { data: null, error: null };
 
 // `q` tags every call with the query it belongs to, so a write's filters are
 // never confused with the refetch its invalidation triggers.
@@ -38,7 +40,7 @@ function builder(table: string) {
     return b;
   };
   b.then = (resolve: (v: unknown) => unknown) => {
-    if (!isRead) return resolve({ data: null, error: null });
+    if (!isRead) return resolve(writeResult);
     if (!single) return resolve({ data: rows, error: null });
     return resolve(
       rows.length > 1
@@ -86,6 +88,7 @@ function filtersOfLastWrite() {
 
 beforeEach(() => {
   calls.length = 0;
+  writeResult = { data: null, error: null };
   localStorage.clear();
   __resetActiveBranchMemory();
 });
@@ -132,6 +135,45 @@ describe("useProviderProfile — single branch (every provider today)", () => {
     for (const w of ws) {
       expect(calls.filter((c) => c.q === w.q && c.op === "eq").map((c) => c.args)).toEqual([["id", SAKHNIN.id]]);
     }
+  });
+});
+
+describe("useProviderProfile — updateSlug", () => {
+  beforeEach(() => {
+    rows = [SAKHNIN, HAIFA];
+  });
+
+  it("writes the slug column alone, to the active branch's row", async () => {
+    writeResult = { data: [{ id: SAKHNIN.id }], error: null };
+    const { result } = renderHook(() => useProviderProfile(), { wrapper });
+    await waitFor(() => expect(result.current.profile).toBe(SAKHNIN));
+    await act(() => result.current.updateSlug.mutateAsync("womed"));
+    expect(writes().map((w) => [w.op, w.args])).toEqual([["update", [{ slug: "womed" }]]]);
+    expect(filtersOfLastWrite()).toEqual([["id", SAKHNIN.id]]);
+  });
+
+  it("passes the database's refusal through untouched", async () => {
+    writeResult = { data: null, error: { code: "P0001", message: "SLUG_TAKEN" } };
+    const { result } = renderHook(() => useProviderProfile(), { wrapper });
+    await waitFor(() => expect(result.current.profile).toBe(SAKHNIN));
+    await expect(act(() => result.current.updateSlug.mutateAsync("womed"))).rejects.toMatchObject({ message: "SLUG_TAKEN" });
+  });
+
+  it("a write that changed no row is a failure, not a silent success", async () => {
+    writeResult = { data: [], error: null };
+    const { result } = renderHook(() => useProviderProfile(), { wrapper });
+    await waitFor(() => expect(result.current.profile).toBe(SAKHNIN));
+    await expect(act(() => result.current.updateSlug.mutateAsync("womed"))).rejects.toThrow();
+  });
+
+  it("no other mutation's payload names the slug", async () => {
+    const { result } = renderHook(() => useProviderProfile(), { wrapper });
+    await waitFor(() => expect(result.current.profile).toBe(SAKHNIN));
+    await act(() => result.current.upsertProfile.mutateAsync({
+      business_name: "x", category: "salon", address: "", about: "", phone: "", social_links: null,
+    }));
+    await act(() => result.current.updateShowPrices.mutateAsync(true));
+    for (const w of writes()) expect(Object.keys(w.args[0] as object)).not.toContain("slug");
   });
 });
 

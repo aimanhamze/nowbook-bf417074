@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
-  AlignLeft, BellRing, Camera, Check, ImageIcon, Loader2, LocateFixed, MapPin, Phone, RotateCcw,
+  AlignLeft, BellRing, Camera, Check, ImageIcon, Link2, Loader2, LocateFixed, MapPin, Phone, RotateCcw,
   Share2, Store, Tag, Wallet,
 } from "lucide-react";
 import { z } from "zod";
@@ -22,6 +22,7 @@ import { supabaseErrorMessage } from "@/lib/supabaseError";
 import { toast } from "sonner";
 import { EditSheet, Field, IconTile, NavRow, RowText, SettingsGroup } from "./SettingsRows";
 import { ROW } from "./settingsList";
+import { BookingLinkSheet, bookingLinkPrefix } from "./BookingLinkSheet";
 
 export const DEFAULT_DEPOSIT_TEMPLATE = `שלום {customer_name} 😊
 קיבלנו את בקשת התור שלך ל{service_name} בתאריך {date} בשעה {time}.
@@ -91,8 +92,11 @@ function storedValues(profile: ProfileRow): FormValues {
 }
 
 /** The upsertProfile payload — the same shape and conversions the old form's
- *  submit sent, every field included. */
-function toPayload(values: FormValues) {
+ *  submit sent, every field included. Exactly these 8 columns: the loaded
+ *  profile row also carries `slug` (and much else), and a stale copy of any of
+ *  it in this payload would silently revert another screen's change. Exported
+ *  for the test that pins the column list. */
+export function toPayload(values: FormValues) {
   return {
     business_name: values.business_name,
     category: values.category,
@@ -142,6 +146,7 @@ export function BusinessProfileTab() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [templateSheet, setTemplateSheet] = useState<TemplateId | null>(null);
   const [templateDraft, setTemplateDraft] = useState("");
+  const [linkOpen, setLinkOpen] = useState(false);
   const avatarInput = useRef<HTMLInputElement>(null);
   const coverInput = useRef<HTMLInputElement>(null);
 
@@ -345,6 +350,9 @@ export function BusinessProfileTab() {
       <SettingsGroup title={t("pfGroupDetails")}>
         <NavRow icon={Store} title={t("pfNameTitle")} description={stored.business_name || t("pfNotSet")}
           muted={!stored.business_name} onClick={() => openSheet("name")} />
+        <NavRow icon={Link2} title={t("pfLinkTitle")}
+          description={profile.slug ? `${bookingLinkPrefix()}${profile.slug}` : t("pfNotSet")}
+          descriptionDir={profile.slug ? "ltr" : undefined} muted={!profile.slug} onClick={() => setLinkOpen(true)} />
         {/* An academy cannot pick its category here: "academy" is not in the
             customer list yet, and the DB refuses leaving academy while course
             registrations are live (CATEGORY_CHANGE_BLOCKED). A plain row, no
@@ -523,6 +531,9 @@ export function BusinessProfileTab() {
           </>
         )}
       </EditSheet>
+
+      {/* ── Booking link: its own mutation, never upsertProfile ─────────── */}
+      <BookingLinkSheet open={linkOpen} onClose={() => setLinkOpen(false)} />
 
       {/* ── WhatsApp message templates ──────────────────────────────────── */}
       <EditSheet
