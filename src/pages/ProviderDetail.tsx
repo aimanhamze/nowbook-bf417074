@@ -139,8 +139,21 @@ const AVATAR_SIZE = { width: 336, height: 336 } as const; // h-28 w-28 (112px) �
 const LIGHTBOX_SIZE = { width: 1600, resize: "contain" } as const;
 const THUMB_SIZE = { width: 112, height: 128 } as const; // h-16 w-14 = 56×64 box, ×2
 
-const ProviderDetail = () => {
-  const { id } = useParams();
+interface ProviderDetailProps {
+  /** The provider to show. Given by the short-link route (/{slug}), which
+   *  resolves it from the slug; on /provider/:id it is absent and the id
+   *  comes from the URL, exactly as before. */
+  providerId?: string;
+  /** Short-link route only, while there is no provider id to show:
+   *  "resolving" — the slug is being looked up (the page's loading state);
+   *  "unknown"   — no provider has or had this slug (the not-found screen);
+   *  "failed"    — the lookup itself failed (the not-available screen). */
+  slugState?: "resolving" | "unknown" | "failed";
+}
+
+export const ProviderDetail = ({ providerId, slugState }: ProviderDetailProps = {}) => {
+  const { id: routeId } = useParams();
+  const id = providerId ?? routeId;
   const navigate = useNavigate();
   // The pinned Book bar would ride up over the keyboard on Android (see
   // useKeyboardOpen) and cover the review box; hide it while typing.
@@ -294,7 +307,9 @@ const ProviderDetail = () => {
     </button>
   );
 
-  if (isLoading) {
+  // A slug still being looked up is "loading" too. One that is already known
+  // to be unknown (or whose lookup failed) is not: it has nothing to wait for.
+  if (slugState === "resolving" || (isLoading && !slugState)) {
     return (
       <div className="relative min-h-screen flex items-center justify-center">
         {escapeButton}
@@ -307,7 +322,7 @@ const ProviderDetail = () => {
     return (
       <div className="relative flex min-h-screen flex-col items-center justify-center gap-5 px-6 text-center">
         {escapeButton}
-        <p className="text-muted-foreground">{t("providerNotAvailable")}</p>
+        <p className="text-muted-foreground">{t(slugState === "unknown" ? "pageNotFound" : "providerNotAvailable")}</p>
         <button
           onClick={() => navigate("/")}
           className="inline-flex h-11 items-center justify-center rounded-2xl bg-accent px-6 text-sm font-semibold text-accent-foreground transition-transform active:scale-[0.98]"
