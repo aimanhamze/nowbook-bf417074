@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.99.3";
+import { insertWithAutoSlug } from "../_shared/providerSlugGenerator.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": Deno.env.get("ALLOWED_ORIGIN") ?? "*",
@@ -87,18 +88,29 @@ Deno.serve(async (req) => {
       .insert({ user_id: userId, role: "provider" });
     if (roleError) throw roleError;
 
-    // Create provider profile
-    const { data: providerProfile, error: providerError } = await adminClient
-      .from("provider_profiles")
-      .insert({
-        user_id: userId,
-        business_name: business_name.trim(),
-        category,
-        address: city?.trim() || "",
-        phone: phone?.trim() || "",
-      })
-      .select()
-      .single();
+    // Create provider profile. The short-link name (slug) is proposed from the
+    // business name; the database trigger judges it, and a refused name is
+    // retried with -2, -3, … If no name passes — or the name gives none, as a
+    // Hebrew or Arabic one does — the row is inserted WITHOUT a slug, exactly
+    // as before slugs existed: the slug can never fail the creation. Any error
+    // that is not about the slug is thrown as it always was.
+    const { data: providerProfile, error: providerError } = await insertWithAutoSlug(
+      business_name,
+      (slug) =>
+        adminClient
+          .from("provider_profiles")
+          .insert({
+            user_id: userId,
+            business_name: business_name.trim(),
+            category,
+            address: city?.trim() || "",
+            phone: phone?.trim() || "",
+            ...(slug ? { slug } : {}),
+          })
+          .select()
+          .single(),
+      (message) => console.warn(`create-provider: ${message}`),
+    );
     if (providerError) throw providerError;
 
     // Seed the full weekly availability so the provider always has exactly 7

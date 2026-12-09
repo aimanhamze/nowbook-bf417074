@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.99.3";
+import { insertWithAutoSlug } from "../_shared/providerSlugGenerator.ts";
 
 // Multi-branch: adds another provider_profiles row (a branch) to an EXISTING
 // provider owner. The owner keeps one login and switches between branches in
@@ -83,17 +84,29 @@ Deno.serve(async (req) => {
       return json({ error: "לבעלים אין סניף קיים" }, 400);
     }
 
-    const { data: branch, error: branchError } = await adminClient
-      .from("provider_profiles")
-      .insert({
-        user_id: owner_user_id,
-        business_name: business_name.trim(),
-        category,
-        address: city?.trim() || "",
-        phone: phone?.trim() || "",
-      })
-      .select()
-      .single();
+    // The short-link name (slug) is proposed from the business name and judged
+    // by the database trigger; a refused name is retried with -2, -3, … (a
+    // branch named like its parent normally gets "-2"). If no name passes, or
+    // the name gives none, the row is inserted WITHOUT a slug, exactly as
+    // before slugs existed. An error that is not about the slug — including
+    // the 23505 on UNIQUE (user_id) handled below — comes back untouched.
+    const { data: branch, error: branchError } = await insertWithAutoSlug(
+      business_name,
+      (slug) =>
+        adminClient
+          .from("provider_profiles")
+          .insert({
+            user_id: owner_user_id,
+            business_name: business_name.trim(),
+            category,
+            address: city?.trim() || "",
+            phone: phone?.trim() || "",
+            ...(slug ? { slug } : {}),
+          })
+          .select()
+          .single(),
+      (message) => console.warn(`create-branch: ${message}`),
+    );
     if (branchError) {
       // 23505 = unique_violation: the multi-branch migration (which drops
       // UNIQUE (user_id)) has not been applied to this database yet.
