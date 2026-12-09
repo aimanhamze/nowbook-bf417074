@@ -18,6 +18,7 @@ import { buildIcs, googleCalendarUrl, openIcs, type CalendarEvent } from "@/lib/
 import { formatDuration } from "@/lib/formatDuration";
 import { isInstagramInAppBrowser } from "@/lib/inAppBrowser";
 import type { Provider } from "@/lib/mock-data";
+import { providerPublicUrl } from "@/lib/providerPublicUrl";
 
 const LOCALES: Record<string, string> = { he: "he-IL", ar: "ar", en: "en-US" };
 
@@ -147,7 +148,7 @@ function AppointmentRow({ booking, provider }: { booking: UpcomingBooking; provi
     durationMinutes,
     location: provider.address[lang] || undefined,
     description: staffName ? t("withStaff").replace("{name}", staffName) : undefined,
-    url: `${window.location.origin}/provider/${provider.id}`,
+    url: providerPublicUrl(provider),
   };
 
   return (

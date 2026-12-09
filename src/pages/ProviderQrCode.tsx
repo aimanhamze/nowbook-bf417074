@@ -11,16 +11,18 @@ import { Button } from "@/components/ui/button";
 import { QrCard, QR_CARD_WIDTH, QR_CARD_HEIGHT } from "@/components/qr/QrCard";
 import { providerDesktopPage, providerDesktopColumn } from "@/components/layout/providerDesktop";
 import { ProviderPageTitle } from "@/components/branch/ProviderPageTitle";
+import { providerPublicUrl } from "@/lib/providerPublicUrl";
 
 // On-screen preview width (px) for the branded card. The full 1080px card is
 // CSS-scaled down into this viewport; the captured node keeps its real size.
 const CARD_PREVIEW_WIDTH = 300;
 
-// Standalone provider QR page. Encodes the provider's OWN public page URL
-// (window.location.origin + /provider/{id}) so the QR always points at the
-// exact host the app is served from — matching the customer share button,
-// which shares window.location.href. No new data is read or exposed: this
-// uses only the logged-in provider's existing provider_profiles.id.
+// Standalone provider QR page. Encodes the provider's OWN public link
+// (lib/providerPublicUrl — the same one the customer share button shares):
+// the short link https://ehjezly.co.il/{slug} when the provider has a slug,
+// otherwise window.location.origin + /provider/{id} as before. No new data is
+// read or exposed: id and slug are on the logged-in provider's own
+// provider_profiles row, already loaded.
 export default function ProviderQrCode() {
   const { t, isRtl } = useLang();
   const { user, isProvider } = useAuth();
@@ -36,7 +38,7 @@ export default function ProviderQrCode() {
   }, [user, isProvider, navigate]);
 
   const publicUrl = useMemo(
-    () => (profile ? `${window.location.origin}/provider/${profile.id}` : ""),
+    () => (profile ? providerPublicUrl(profile) : ""),
     [profile]
   );
 

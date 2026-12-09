@@ -24,6 +24,7 @@ import ReviewCard from "@/components/reviews/ReviewCard";
 import type { SocialLinks } from "@/lib/socialLinks";
 import { buildWhatsAppLink } from "@/lib/socialLinks";
 import { saveRedirectAfterLogin } from "@/lib/redirectAfterLogin";
+import { providerPublicUrl } from "@/lib/providerPublicUrl";
 import { sized, withOriginalFallback } from "@/lib/imageUrl";
 import { SessionHandledError } from "@/lib/liveSession";
 import { useProviderPackages, useMyPackagesAt, useRequestPackage } from "@/hooks/usePublicPackages";
@@ -277,7 +278,10 @@ export const ProviderDetail = ({ providerId, slugState }: ProviderDetailProps = 
   };
 
   const handleShare = useCallback(async () => {
-    const url = window.location.href;
+    // The provider's short link when they have one — whether this page was
+    // opened as /{slug} or as /provider/{uuid}. Without one: the current
+    // address, as before.
+    const url = provider ? providerPublicUrl(provider, window.location.href) : window.location.href;
     const name = provider?.name ?? "";
     if (navigator.share) {
       try {
@@ -293,7 +297,7 @@ export const ProviderDetail = ({ providerId, slugState }: ProviderDetailProps = 
     } catch {
       toast.error(url);
     }
-  }, [provider?.name, t]);
+  }, [provider, t]);
 
   // The BottomNav is hidden on /provider/*, so a visitor who landed on a dead
   // or slow link from Instagram needs a way out of these two screens too.

@@ -5,6 +5,9 @@ import { E_LOGO_DATA_URL } from "./eLogoDataUrl";
 export const QR_CARD_WIDTH = 1080;
 export const QR_CARD_HEIGHT = 1350;
 
+// Links longer than this are printed smaller (see the URL at the card's foot).
+const LONG_URL_CHARS = 60;
+
 // System font stack with explicit Hebrew/Arabic fallbacks. We deliberately do
 // NOT use the app's web font here: html-to-image rasterizes the card inside an
 // isolated SVG that can't reliably reach page web fonts, but system fonts
@@ -14,7 +17,8 @@ const CARD_FONT =
   '-apple-system, "Segoe UI", system-ui, "Noto Sans Hebrew", "Noto Sans Arabic", "Helvetica Neue", Arial, sans-serif';
 
 interface QrCardProps {
-  /** Public provider URL encoded by the QR (window.location.origin based). */
+  /** The provider's public link (lib/providerPublicUrl): encoded by the QR
+   *  and printed, left-to-right, at the foot of the card. */
   url: string;
   businessName: string;
   caption: string;
@@ -100,11 +104,16 @@ export const QrCard = forwardRef<HTMLDivElement, QrCardProps>(
           </div>
         </div>
 
-        {/* URL — always LTR, muted, at the foot of the card. */}
+        {/* URL — always LTR, muted, at the foot of the card. Measured in the
+            card's 900px line: a short link (the longest slug is 47 characters
+            with the host) takes one line at 28px. A /provider/{uuid} link is
+            ~70 characters and at 28px left its last 2–3 characters alone on a
+            second line; at 24px it fits on one. Anything longer still wraps
+            inside the card (break-all) rather than overflowing it. */}
         <div
           dir="ltr"
           style={{
-            fontSize: 28,
+            fontSize: url.length > LONG_URL_CHARS ? 24 : 28,
             color: "rgba(16,32,56,0.45)",
             wordBreak: "break-all",
             textAlign: "center",
