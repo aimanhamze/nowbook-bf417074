@@ -37,6 +37,7 @@ import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMyWaitlist, useJoinWaitlist, useLeaveWaitlist } from "@/hooks/useWaitlist";
 import { useMyUpcomingAt } from "@/hooks/useMyUpcomingAt";
+import { useConfirmOnce } from "@/hooks/useConfirmOnce";
 import { isWaitlistableDay, possibleWindows, waitlistDateLabel } from "@/lib/waitlistDay";
 import { WaitlistJoinSheet } from "@/components/booking/WaitlistJoinSheet";
 import { WaitlistLeaveDialog } from "@/components/booking/WaitlistLeaveDialog";
@@ -182,7 +183,9 @@ const BookAppointment = () => {
   const [selectedClass, setSelectedClass] = useState<ClassScheduleEntry | null>(null);
   const [selectedOccurrence, setSelectedOccurrence] = useState<Date | null>(null);
 
-  const [loading, setLoading] = useState(false);
+  // Confirm button: locked from the tap until the page is left for the success
+  // screen; released only when the booking was not saved.
+  const { loading, run: runConfirm } = useConfirmOnce();
 
   const [now, setNow] = useState<Date>(() => new Date());
   useEffect(() => {
@@ -697,8 +700,13 @@ const BookAppointment = () => {
     const requiresApproval = provider.requiresBookingApproval;
     const insertedStatus: "pending" | "confirmed" = requiresApproval ? "pending" : "confirmed";
 
-    if (user) {
-      setLoading(true);
+    // Set by the save stage, read by the follow-ups.
+    let createdBooking: { id: string; status: string } | null = null;
+
+    // Up to and including the insert. false = nothing was saved, and the
+    // customer has already been told why — the button comes back.
+    const save = async (): Promise<boolean> => {
+      if (!user) return true;
 
       // Everything the customer chose, so a forced re-login returns them to
       // this booking instead of an empty wizard.
@@ -727,10 +735,7 @@ const BookAppointment = () => {
       // RLS would reject it. Check first: offline keeps the wizard as it is,
       // dead saves the draft and sends the customer to sign in.
       const live = await ensureLiveSession({ message: "sessionEndedBookingSaved", onDead: saveDraft });
-      if (!live) {
-        setLoading(false);
-        return;
-      }
+      if (!live) return false;
 
       // Build insert payload
       const insertPayload: Record<string, unknown> = {
@@ -767,12 +772,11 @@ const BookAppointment = () => {
       // inserted 'confirmed' to 'pending' for approval-required providers, so
       // the status we sent is NOT necessarily the status that was stored. The
       // WhatsApp confirmation below must key off what the DB actually holds.
-      const { data: createdBooking, error, status: insertStatus } = await supabase
+      const { data, error, status: insertStatus } = await supabase
         .from("bookings")
         .insert(insertPayload)
         .select("id, status")
         .single();
-      setLoading(false);
       // Never show error.message: it is raw database text, in English, inside a
       // Hebrew/Arabic UI. Known cases map to translated copy; anything else
       // gets the translated generic message.
@@ -801,8 +805,17 @@ const BookAppointment = () => {
           const pkgKey = packageErrorKey(error.message);
           toast.error(pkgKey ? t(pkgKey as never) : t("bookingFailedGeneric"));
         }
-        return;
+        return false;
       }
+
+      createdBooking = data;
+      return true;
+    };
+
+    // The booking exists from here on. Anything that throws in this stage is
+    // logged by runConfirm and the customer still reaches the success screen.
+    const afterSave = async () => {
+      if (!user) return;
 
       // Only when the DB really stored 'confirmed' — an approval-required
       // provider's booking is 'pending' here and gets its message later, from
@@ -874,23 +887,26 @@ const BookAppointment = () => {
           type: "booking_new",
         });
       }
-    }
+    };
 
-    navigate("/booking-confirmed", {
-      state: {
-        provider: provider.name[lang],
-        services: isFitnessStudio
-          ? [selectedClass?.class_name ?? ""]
-          : selectedServices.map((s) => s.name[lang]),
-        date: format(parseISO(bookDate), "EEE, MMM d", { locale: dateFnsLocale }),
-        time: bookTime,
-        total: isFitnessStudio ? 0 : total,
-        showPrices: isFitnessStudio ? false : provider.showPrices,
-        isGroup: isFitnessStudio ? selectedClass?.class_type === "group" : isGroupBooking,
-        participantCount: 1,
-        status: insertedStatus,
-      },
-    });
+    const finish = () =>
+      navigate("/booking-confirmed", {
+        state: {
+          provider: provider.name[lang],
+          services: isFitnessStudio
+            ? [selectedClass?.class_name ?? ""]
+            : selectedServices.map((s) => s.name[lang]),
+          date: format(parseISO(bookDate), "EEE, MMM d", { locale: dateFnsLocale }),
+          time: bookTime,
+          total: isFitnessStudio ? 0 : total,
+          showPrices: isFitnessStudio ? false : provider.showPrices,
+          isGroup: isFitnessStudio ? selectedClass?.class_type === "group" : isGroupBooking,
+          participantCount: 1,
+          status: insertedStatus,
+        },
+      });
+
+    await runConfirm({ save, afterSave, finish });
   };
 
   // ── Restored draft: is the slot still free? ──
