@@ -47,6 +47,8 @@ import { classifyDay, isOutsideDayWindow } from "@/lib/availabilityResolver";
 import { normalizeBookingTime } from "@/lib/bookingTime";
 import { useRescheduleBooking, type EnrichedBooking } from "@/hooks/useProviderBookings";
 import { toast } from "sonner";
+import { useQueryClient } from "@tanstack/react-query";
+import { bookingRefusalMessageKey, classifyBookingWriteError } from "@/lib/bookingWriteError";
 import { BranchSuffix } from "@/components/branch/BranchSuffix";
 
 // Same expressive easing the customer + walk-in flows use for their step slides.
@@ -77,6 +79,7 @@ export function RescheduleSheet({ booking, trigger }: { booking: EnrichedBooking
     isLoading: slotHoursLoading,
   } = useRealAvailability(profile?.id, booking.staff_id);
   const reschedule = useRescheduleBooking();
+  const queryClient = useQueryClient();
 
   const dateFnsLocale = lang === "he" ? he : lang === "ar" ? ar : enUS;
 
@@ -250,14 +253,15 @@ export function RescheduleSheet({ booking, trigger }: { booking: EnrichedBooking
           setOpen(false);
         },
         onError: (err: unknown) => {
-          // prevent_booking_conflicts raises 23505 / "no longer available" for a
-          // taken private slot and 'GROUP_CAPACITY_EXCEEDED' for a full group
-          // slot — both mean the chosen time is gone.
-          const msg = err instanceof Error ? err.message : "";
-          const code = (err as { code?: string })?.code;
-          const slotTaken =
-            code === "23505" || /GROUP_CAPACITY_EXCEEDED|no longer available/i.test(msg);
-          toast.error(slotTaken ? t("walkInSlotTaken") : t("walkInFailed"));
+          // prevent_booking_conflicts refused the new time (its error names
+          // differ between PROD's body and the repo's; the helper knows both).
+          // Say so and re-read the busy slots so the grid is current. The sheet
+          // stays open; the provider's pick is kept (it may be a manual time).
+          const kind = classifyBookingWriteError(err);
+          toast.error(kind === "other" ? t("walkInFailed") : t(bookingRefusalMessageKey(kind)));
+          if (kind !== "other") {
+            queryClient.invalidateQueries({ queryKey: ["provider-bookings-public"] });
+          }
         },
       },
     );

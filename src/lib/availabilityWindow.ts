@@ -1,4 +1,5 @@
 import { toLocalDateStr } from "./availabilityResolver";
+import { MAX_BOOKING_WINDOW_DAYS } from "./bookingWindow";
 
 /**
  * The date window the client fetches schedule data for.
@@ -18,11 +19,13 @@ import { toLocalDateStr } from "./availabilityResolver";
  */
 
 /**
- * Must stay >= the booking date range any flow can show. Both booking flows cap
- * their calendars at provider.booking_window_days (default 14, and configurable
- * well below this), so 60 covers every bookable day with room to spare.
+ * Must stay >= the booking date range any flow can show. Every booking flow
+ * caps its calendar at provider.booking_window_days, so this is DERIVED from
+ * the largest value a provider can choose rather than written as its own
+ * number: it was 60 while the settings offered 90, and on days 61-89 nothing
+ * was fetched, so every time was offered as free.
  */
-export const AVAILABILITY_WINDOW_DAYS = 60;
+export const AVAILABILITY_WINDOW_DAYS = MAX_BOOKING_WINDOW_DAYS;
 
 /**
  * `[today, today + AVAILABILITY_WINDOW_DAYS]` as LOCAL calendar strings.

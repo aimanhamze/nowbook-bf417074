@@ -28,8 +28,8 @@ const db = supabase as any;
 
 /**
  * Bookings and the chosen member's days off for exactly the series' date
- * range. The slot pipeline's own data stops at 60 days; a 12-week series ends
- * on day 77, so the preview reads its own range and hands it to the SAME
+ * range. The slot pipeline's own data stops at the longest booking window; a
+ * series that starts late in it ends beyond that, so the preview reads its own range and hands it to the SAME
  * pipeline through SlotOptions — never a second implementation of the rules.
  *
  * Own query keys (not the pipeline's), so the customer-facing caches are

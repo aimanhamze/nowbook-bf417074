@@ -18,6 +18,7 @@ import { BookingMonthCalendar } from "@/components/booking/BookingMonthCalendar"
 import { BackArrow } from "@/components/ui/directional-icon";
 import { cn } from "@/lib/utils";
 import { bookingDuration } from "@/lib/bookingDuration";
+import { bookingRefusalMessageKey, classifyBookingWriteError } from "@/lib/bookingWriteError";
 import { useLang } from "@/contexts/LangContext";
 import { useRealAvailability } from "@/hooks/useAllProviders";
 import { supabase } from "@/integrations/supabase/client";
@@ -178,9 +179,15 @@ export function CustomerRescheduleSheet({
     onError: (err: unknown) => {
       if (err instanceof SessionHandledError) return;
       const msg = err instanceof Error ? err.message : (err as { message?: string })?.message ?? "";
-      const code = (err as { code?: string })?.code;
-      if (code === "23505" || /GROUP_CAPACITY_EXCEEDED|no longer available|DUPLICATE_USER_BOOKING/i.test(msg)) {
-        toast.error(t("walkInSlotTaken"));
+      const kind = classifyBookingWriteError(err);
+      if (kind !== "other" || /DUPLICATE_USER_BOOKING/.test(msg)) {
+        // The new time is gone (the trigger's names differ between PROD's body
+        // and the repo's; the helper knows both). Tell the customer, re-read
+        // the busy slots so it leaves the grid, and drop the stale pick. The
+        // sheet stays open on the time step.
+        toast.error(t(kind === "other" ? "walkInSlotTaken" : bookingRefusalMessageKey(kind)));
+        queryClient.invalidateQueries({ queryKey: ["provider-bookings-public"] });
+        setTime("");
       } else if (/RESCHEDULE_TOO_LATE/.test(msg)) {
         toast.error(t("rescheduleTooLate"));
       } else {

@@ -26,9 +26,11 @@ import { usePendingCount } from "@/components/dashboard/PendingTab";
 import { useProviderWaitlistCounts } from "@/hooks/useProviderWaitlist";
 import type { TranslationKey } from "@/lib/translations";
 import { toast } from "sonner";
+import { BOOKING_WINDOW_OPTIONS } from "@/lib/bookingWindow";
 
 const LEAD_TIME_OPTIONS = [15, 30, 60, 120, 240, 1440] as const;
-const BOOKING_WINDOW_OPTIONS = [3, 7, 14, 30, 60, 90] as const;
+// BOOKING_WINDOW_OPTIONS is imported from lib/bookingWindow: the slot
+// pipeline's fetch window is derived from the same list.
 // Customer self-cancel cutoff in hours. 0 = always cancellable; range 0–72
 // matches the DB CHECK constraint (20260622000001 migration).
 const CANCELLATION_NOTICE_OPTIONS = [0, 1, 2, 3, 5, 12, 24, 48, 72] as const;
