@@ -41,6 +41,7 @@ import { useProviderServices } from "@/hooks/useProviderServices";
 import { useProviderActiveStaff, useProviderStaffAssignments } from "@/hooks/useProviderStaff";
 import { eligibleStaffForService } from "@/lib/staffServices";
 import { useRealAvailability } from "@/hooks/useAllProviders";
+import { bookingRefusalMessageKey, classifyBookingWriteError } from "@/lib/bookingWriteError";
 import { useResolvedDayWindow } from "@/hooks/useResolvedDayWindow";
 import { classifyDay, isOutsideDayWindow } from "@/lib/availabilityResolver";
 import { normalizeBookingTime } from "@/lib/bookingTime";
@@ -513,14 +514,12 @@ export function NewBookingSheet({ selectedDate, open: openProp, onOpenChange, pr
     setSubmitting(false);
 
     if (error) {
-      // prevent_booking_conflicts raises SQLSTATE 23505 ("...no longer
-      // available") for private overlaps and 'GROUP_CAPACITY_EXCEEDED' for full
-      // group slots. Both mean: the slot is gone — surface gracefully and
-      // refresh availability so it drops out of the grid.
-      const slotTaken =
-        error.code === "23505" ||
-        /GROUP_CAPACITY_EXCEEDED|no longer available/i.test(error.message || "");
-      toast.error(slotTaken ? t("walkInSlotTaken") : t("walkInFailed"));
+      // prevent_booking_conflicts refused the time (its error names differ
+      // between PROD's body and the repo's; the helper knows both). The slot
+      // is gone — say so and refresh availability so it drops out of the grid.
+      // The sheet stays open.
+      const kind = classifyBookingWriteError(error);
+      toast.error(kind === "other" ? t("walkInFailed") : t(bookingRefusalMessageKey(kind)));
       queryClient.invalidateQueries({ queryKey: ["provider-bookings-public", profile.id] });
       return;
     }

@@ -22,6 +22,7 @@ import {
 import { usePublicStaffHours } from "./useProviderStaffHours";
 import { usePublicStaffTimeOff } from "./useProviderStaffTimeOff";
 import { availabilityWindow } from "@/lib/availabilityWindow";
+import { parallelOverlapAllowed } from "@/lib/parallelOverlap";
 import { fetchByDateWindow, PAGE_SIZE } from "@/lib/fetchAll";
 import {
   fetchAllProvidersBlockedDates,
@@ -367,9 +368,9 @@ export type BusySlotRow = Database["public"]["Functions"]["get_provider_busy_slo
 export interface SlotOptions {
   /** Pretend the day has no bookings (waiting list: "could this day offer anything?"). Wins over `bookings`. */
   ignoreBookings?: boolean;
-  /** Overlap against these rows instead of the hook's own 60-day fetch (recurring series range). */
+  /** Overlap against these rows instead of the hook's own fetch window (recurring series range). */
   bookings?: readonly BusySlotRow[];
-  /** The selected member's days off, instead of the hook's own 60-day fetch. */
+  /** The selected member's days off, instead of the hook's own fetch window. */
   staffTimeOff?: ReadonlySet<string>;
 }
 
@@ -594,7 +595,7 @@ export function useRealAvailability(providerId: string | undefined, selectedStaf
    * never offers a slot the trigger would reject, nor hides one it would allow.
    */
   // `options.bookings` / `options.staffTimeOff` (recurring series): the same
-  // pipeline over data fetched for a range BEYOND the hook's 60-day window
+  // pipeline over data fetched for a range BEYOND the hook's own fetch window
   // (a weekly series reaches 77 days). They REPLACE the hook's own bookings /
   // the selected member's time off for this one call; omitted = untouched.
   //
@@ -707,6 +708,13 @@ export function useRealAvailability(providerId: string | undefined, selectedStaf
     // trigger's COALESCE(..., false) fail-safe. This only relaxes the
     // cross-service mirror; same-service capacity (Clause 2) and group logic are
     // untouched, so a parallel service never bypasses its own capacity.
+    //
+    // TEMPORARILY OFF (lib/parallelOverlap, PARALLEL_OVERLAP_ENABLED): the
+    // trigger live on PROD has no parallel rule and refuses these overlaps, so
+    // while the constant is false this exception never applies and a parallel
+    // overlap blocks like any other. Every caller of getAvailableSlots (the
+    // customer flow, both reschedule sheets, the walk-in sheet and the series
+    // preview) goes through this one line.
     const isParallel = (sid: string | undefined): boolean =>
       !!services.find(s => s.id === sid)?.is_parallel;
     const newIsParallel = isParallel(primaryServiceId);
@@ -724,7 +732,7 @@ export function useRealAvailability(providerId: string | undefined, selectedStaf
       // and no parallel flag this is "any overlap blocks".
       const hasDifferentService = overlapping.some(
         bi => bi.serviceId !== primaryServiceId
-          && !(newIsParallel && isParallel(bi.serviceId))
+          && !parallelOverlapAllowed(newIsParallel, isParallel(bi.serviceId))
       );
       const sameServiceCount = overlapping.filter(bi => bi.serviceId === primaryServiceId).length;
       const inBreak = breakStart !== null && breakEnd !== null
@@ -822,7 +830,7 @@ export function useRealAvailability(providerId: string | undefined, selectedStaf
    * Read-only; nothing calls it unless the provider has the waiting list on.
    */
   // `staffTimeOff` replaces the selected member's time off for this call (see
-  // SlotOptions); omitted = the hook's own 60-day window, as before.
+  // SlotOptions); omitted = the hook's own fetch window, as before.
   const resolveDayWindows = (
     date: Date,
     staffTimeOff?: ReadonlySet<string>,
@@ -840,9 +848,22 @@ export function useRealAvailability(providerId: string | undefined, selectedStaf
     };
   };
 
+  /**
+   * Fetch the busy slots again NOW and return the fresh rows (undefined when
+   * the request failed). For a caller about to write a booking: pass the rows
+   * to getAvailableSlots as `options.bookings` to ask "is this time still
+   * free?" against the database as it is this second, without waiting for a
+   * re-render. Also refreshes the hook's own cache entry.
+   */
+  const refetchBusySlots = async (): Promise<BusySlotRow[] | undefined> => {
+    const result = await bookingsQuery.refetch();
+    return result.isError ? undefined : result.data;
+  };
+
   return {
     getAvailableSlots,
     getGroupSlotsWithCapacity,
+    refetchBusySlots,
     staffOffOnDate,
     resolveDayWindows,
     isLoading: availabilityQuery.isLoading,

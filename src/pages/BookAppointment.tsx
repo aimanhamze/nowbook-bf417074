@@ -38,6 +38,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMyWaitlist, useJoinWaitlist, useLeaveWaitlist } from "@/hooks/useWaitlist";
 import { useMyUpcomingAt } from "@/hooks/useMyUpcomingAt";
 import { useConfirmOnce } from "@/hooks/useConfirmOnce";
+import { bookingRefusalMessageKey, classifyBookingWriteError, type BookingWriteErrorKind } from "@/lib/bookingWriteError";
 import { isWaitlistableDay, possibleWindows, waitlistDateLabel } from "@/lib/waitlistDay";
 import { WaitlistJoinSheet } from "@/components/booking/WaitlistJoinSheet";
 import { WaitlistLeaveDialog } from "@/components/booking/WaitlistLeaveDialog";
@@ -77,6 +78,21 @@ const WAITLIST_DAY_CLASS =
   "border border-dashed border-accent/50 bg-accent/[0.07] text-foreground/70 " +
   "aria-selected:border-transparent aria-selected:bg-accent aria-selected:text-accent-foreground";
 const WAITLIST_DAY_SWATCH = "border border-dashed border-accent/50 bg-accent/[0.07]";
+
+/** Effect-only: calls onEnter each time the wizard ARRIVES on a step where the
+ *  customer is about to commit to a time (the time step and the confirm step),
+ *  so the busy slots are re-read from the database at that moment instead of
+ *  being whatever the page fetched when it opened. A component, like
+ *  DraftRestoreCheck below, because those step numbers are derived after the
+ *  page's early returns, where hooks cannot go. */
+function RefreshOnStepEnter({ step, active, onEnter }: { step: number; active: boolean; onEnter: () => void }) {
+  const onEnterRef = useRef(onEnter);
+  onEnterRef.current = onEnter;
+  useEffect(() => {
+    if (active) onEnterRef.current();
+  }, [step, active]);
+  return null;
+}
 
 function DraftRestoreCheck({ ready, onReady }: { ready: boolean; onReady: () => void }) {
   const doneRef = useRef(false);
@@ -127,7 +143,7 @@ const BookAppointment = () => {
   // is why this is resolved here rather than at each use site.
   const effectiveStaffId =
     selectedStaffId && eligibleStaff.some((s) => s.id === selectedStaffId) ? selectedStaffId : "";
-  const { getAvailableSlots, getGroupSlotsWithCapacity, staffOffOnDate, resolveDayWindows, slotsLoading } = useRealAvailability(id, effectiveStaffId || undefined);
+  const { getAvailableSlots, getGroupSlotsWithCapacity, refetchBusySlots, staffOffOnDate, resolveDayWindows, slotsLoading } = useRealAvailability(id, effectiveStaffId || undefined);
   // Waiting list. Both queries are gated on the provider's opt-in, so a
   // provider without it costs no request and renders nothing new.
   const waitlistOn = provider?.waitlistEnabled === true;
@@ -684,6 +700,30 @@ const BookAppointment = () => {
     else if (step === 2 && fitnessStep2Done) setStep(3);
   };
 
+  // ── A refused booking: the chosen time is gone ──
+  // The database (or the pre-insert check below) says the time can no longer
+  // be booked. Say so in the customer's language, re-read the busy slots, drop
+  // the stale choice and put the customer back where a new one is made — never
+  // leave them on the confirm step holding a time that can only fail again.
+  const recoverFromRefusal = (kind: Exclude<BookingWriteErrorKind, "other">) => {
+    toast.error(t(bookingRefusalMessageKey(kind)));
+    queryClient.invalidateQueries({ queryKey: ["provider-bookings-public"] });
+    if (isFitnessStudio) {
+      // Class flow: no time step. Refresh the spot counts; the customer stays.
+      queryClient.invalidateQueries({ queryKey: ["class-booking-counts"] });
+      queryClient.invalidateQueries({ queryKey: ["class-next-booking-counts"] });
+      return;
+    }
+    if (hasScheduledSessions) {
+      // A session IS the date and time: back to the session list (step 2).
+      setSelectedSessionId("");
+      setStep(2);
+      return;
+    }
+    setSelectedTime("");
+    setStep(timeStep as 3 | 4);
+  };
+
   const handleConfirm = async () => {
     const bookDate = isFitnessStudio ? fitnessEffectiveDate : effectiveDate;
     const bookTime = isFitnessStudio ? fitnessEffectiveTime : effectiveTime;
@@ -736,6 +776,32 @@ const BookAppointment = () => {
       // dead saves the draft and sends the customer to sign in.
       const live = await ensureLiveSession({ message: "sessionEndedBookingSaved", onDead: saveDraft });
       if (!live) return false;
+
+      // Is the chosen time STILL free? Re-read the busy slots now and run the
+      // same slot pipeline over the fresh rows. Gone → the same recovery as a
+      // refusal from the database, and no insert is sent. Returning false
+      // releases the confirm button through useConfirmOnce, exactly like a
+      // failed insert; the lock is held for the whole of this check.
+      // Private services only: group and session bookings go straight to the
+      // insert and the trigger decides. A failed re-read does not block the
+      // booking either — the trigger is still the guarantee.
+      if (!isFitnessStudio && !hasScheduledSessions && !isGroupBooking && !slotsLoading) {
+        const freshBusy = await refetchBusySlots();
+        if (freshBusy) {
+          const stillFree = getAvailableSlots(
+            selectedDate,
+            totalDuration || 15,
+            primaryService?.max_capacity ?? 1,
+            primaryService?.id,
+            primaryService?.latest_start_time,
+            { bookings: freshBusy },
+          ).includes(selectedTime);
+          if (!stillFree) {
+            recoverFromRefusal("slot-taken");
+            return false;
+          }
+        }
+      }
 
       // Build insert payload
       const insertPayload: Record<string, unknown> = {
@@ -797,9 +863,11 @@ const BookAppointment = () => {
           queryClient.invalidateQueries({ queryKey: ["class-next-booking-counts"] });
         } else if (error.message === "DUPLICATE_USER_BOOKING") {
           toast.error(t("duplicateUserBookingError"));
-        } else if (error.code === "23505" || /no longer available/i.test(error.message)) {
-          toast.error(t("walkInSlotTaken"));
-          queryClient.invalidateQueries({ queryKey: ["provider-bookings-public"] });
+        } else if (classifyBookingWriteError(error) !== "other") {
+          // The conflict trigger refused the time: BOOKING_CONFLICT,
+          // DUPLICATE_SERVICE_BOOKING or GROUP_CLASS_FULL on PROD's body,
+          // 23505 / "no longer available" on the repo's.
+          recoverFromRefusal(classifyBookingWriteError(error) as Exclude<BookingWriteErrorKind, "other">);
         } else {
           // Fitness bookings can be refused by the package triggers.
           const pkgKey = packageErrorKey(error.message);
@@ -1045,6 +1113,11 @@ const BookAppointment = () => {
       style={{ background: "var(--bg-atmosphere)" }}
     >
       {pendingDraft && <DraftRestoreCheck ready={restoredDraftReady} onReady={resolveRestoredDraft} />}
+      <RefreshOnStepEnter
+        step={step}
+        active={!isFitnessStudio && !hasScheduledSessions && (step === timeStep || step === standardConfirmStep)}
+        onEnter={() => queryClient.invalidateQueries({ queryKey: ["provider-bookings-public", provider.id] })}
+      />
       {waitlistEligible && primaryService && (
         <WaitlistJoinSheet
           open={waitlistSheetOpen}
