@@ -20,9 +20,9 @@ describe("parallelOverlapAllowed", () => {
     expect(parallelOverlapAllowed(true, true)).toBe(PARALLEL_OVERLAP_ENABLED);
   });
 
-  // PROD's prevent_booking_conflicts has no parallel rule. Flip this to true
-  // only together with the trigger that supports it.
-  it("is OFF while the live trigger refuses parallel overlaps", () => {
-    expect(PARALLEL_OVERLAP_ENABLED).toBe(false);
+  // prevent_booking_conflicts has the parallel exemption since migration
+  // 20261212000001. Set this to false only together with a rollback of it.
+  it("is ON: the live trigger allows two parallel services to overlap", () => {
+    expect(PARALLEL_OVERLAP_ENABLED).toBe(true);
   });
 });

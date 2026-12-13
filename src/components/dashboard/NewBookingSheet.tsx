@@ -519,7 +519,7 @@ export function NewBookingSheet({ selectedDate, open: openProp, onOpenChange, pr
       // is gone — say so and refresh availability so it drops out of the grid.
       // The sheet stays open.
       const kind = classifyBookingWriteError(error);
-      toast.error(kind === "other" ? t("walkInFailed") : t(bookingRefusalMessageKey(kind)));
+      toast.error(kind === "other" ? t("walkInFailed") : t(bookingRefusalMessageKey(kind, "provider")));
       queryClient.invalidateQueries({ queryKey: ["provider-bookings-public", profile.id] });
       return;
     }

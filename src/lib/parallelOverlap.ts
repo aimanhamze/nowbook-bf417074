@@ -1,20 +1,22 @@
 /**
- * PARALLEL SERVICES — TEMPORARILY OFF IN THE SLOT LIST.
+ * PARALLEL SERVICES IN THE SLOT LIST.
  *
  * A provider can mark services "parallel" (provider_services.is_parallel):
- * two bookings of two DIFFERENT parallel services may overlap. The slot list
- * honoured that, but the prevent_booking_conflicts() body live on PROD has no
- * parallel rule and refuses every such overlap with BOOKING_CONFLICT — so
- * customers were offered times the database then refused.
+ * two bookings of two DIFFERENT parallel services may overlap. The database
+ * decides: prevent_booking_conflicts() exempts such an overlap from
+ * BOOKING_CONFLICT since migration 20261212000001 (the body PROD ran before it
+ * had no parallel rule and refused every overlap).
  *
- * While this is false the slot list treats a parallel overlap like any other
- * overlap, which is exactly what the trigger does. The provider's setting and
- * its screen are untouched and keep their saved values.
+ * This constant must agree with the trigger that is LIVE:
+ *   true   the trigger has the parallel exemption (20261212000001 applied)
+ *   false  it does not — the slot list then treats a parallel overlap like any
+ *          other, so customers are never offered a time the database refuses
  *
- * SET BACK TO true when the trigger supports parallel services again (its
- * repair is a separate task) — in the same release as that trigger, not before.
+ * RELEASE ORDER: the migration goes live on PROD first, this value second.
+ * If the migration is ever rolled back (its VERIFY §E), set this to false in
+ * the same release.
  */
-export const PARALLEL_OVERLAP_ENABLED: boolean = false;
+export const PARALLEL_OVERLAP_ENABLED: boolean = true;
 
 /**
  * May a new booking overlap an existing booking of a DIFFERENT service?
