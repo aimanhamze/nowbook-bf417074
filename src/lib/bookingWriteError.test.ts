@@ -26,7 +26,26 @@ describe("classifyBookingWriteError", () => {
     expect(classifyBookingWriteError(pg("GROUP_CAPACITY_EXCEEDED", "23505"))).toBe("group-full");
   });
 
-  it.each(["LEAD_TIME_VIOLATION", "DUPLICATE_USER_BOOKING", "RESCHEDULE_TOO_LATE", "PACKAGE_EXHAUSTED", ""])(
+  it("DUPLICATE_USER_BOOKING is own-overlap, with either SQLSTATE", () => {
+    expect(classifyBookingWriteError(pg("DUPLICATE_USER_BOOKING"))).toBe("own-overlap");
+    expect(classifyBookingWriteError(pg("DUPLICATE_USER_BOOKING", "23505"))).toBe("own-overlap");
+    expect(classifyBookingWriteError(new Error("DUPLICATE_USER_BOOKING"))).toBe("own-overlap");
+  });
+
+  it("the repaired trigger's 23505 names are slot-taken", () => {
+    expect(classifyBookingWriteError(pg("BOOKING_CONFLICT", "23505"))).toBe("slot-taken");
+    expect(classifyBookingWriteError(pg("DUPLICATE_SERVICE_BOOKING", "23505"))).toBe("slot-taken");
+  });
+
+  it("own-overlap message depends on who is looking", () => {
+    expect(bookingRefusalMessageKey("own-overlap")).toBe("duplicateUserBookingError");
+    expect(bookingRefusalMessageKey("own-overlap", "customer")).toBe("duplicateUserBookingError");
+    expect(bookingRefusalMessageKey("own-overlap", "provider")).toBe("customerAlreadyBookedAtTime");
+    expect(bookingRefusalMessageKey("slot-taken", "provider")).toBe("walkInSlotTaken");
+    expect(bookingRefusalMessageKey("group-full", "provider")).toBe("bookingCapacityFullError");
+  });
+
+  it.each(["LEAD_TIME_VIOLATION", "RESCHEDULE_TOO_LATE", "PACKAGE_EXHAUSTED", ""])(
     "%s is other",
     (name) => {
       expect(classifyBookingWriteError(pg(name))).toBe("other");

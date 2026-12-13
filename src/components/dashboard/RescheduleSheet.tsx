@@ -258,7 +258,9 @@ export function RescheduleSheet({ booking, trigger }: { booking: EnrichedBooking
           // Say so and re-read the busy slots so the grid is current. The sheet
           // stays open; the provider's pick is kept (it may be a manual time).
           const kind = classifyBookingWriteError(err);
-          toast.error(kind === "other" ? t("walkInFailed") : t(bookingRefusalMessageKey(kind)));
+          // own-overlap: the CUSTOMER has another booking then, with any staff
+          // member — worded for the provider, not "you already have…".
+          toast.error(kind === "other" ? t("walkInFailed") : t(bookingRefusalMessageKey(kind, "provider")));
           if (kind !== "other") {
             queryClient.invalidateQueries({ queryKey: ["provider-bookings-public"] });
           }

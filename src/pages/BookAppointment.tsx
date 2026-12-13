@@ -37,6 +37,7 @@ import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMyWaitlist, useJoinWaitlist, useLeaveWaitlist } from "@/hooks/useWaitlist";
 import { useMyUpcomingAt } from "@/hooks/useMyUpcomingAt";
+import { ownBusyRanges, overlapsOwnBooking, withoutOwnOverlaps } from "@/lib/ownBookingOverlap";
 import { useConfirmOnce } from "@/hooks/useConfirmOnce";
 import { bookingRefusalMessageKey, classifyBookingWriteError, type BookingWriteErrorKind } from "@/lib/bookingWriteError";
 import { isWaitlistableDay, possibleWindows, waitlistDateLabel } from "@/lib/waitlistDay";
@@ -148,7 +149,11 @@ const BookAppointment = () => {
   // provider without it costs no request and renders nothing new.
   const waitlistOn = provider?.waitlistEnabled === true;
   const { data: myWaitlist = [], isLoading: myWaitlistLoading } = useMyWaitlist(waitlistOn);
-  const { data: myUpcomingHere = [], isLoading: myUpcomingLoading } = useMyUpcomingAt(waitlistOn ? id : undefined);
+  // The signed-in customer's own upcoming bookings here — for EVERY provider,
+  // not only waiting-list ones: times that overlap them are not offered (the
+  // database refuses them with DUPLICATE_USER_BOOKING). One query, shared with
+  // the provider page's appointment card (same key), and none for a visitor.
+  const { data: myUpcomingHere = [], isLoading: myUpcomingLoading } = useMyUpcomingAt(id);
   const joinWaitlist = useJoinWaitlist();
   const leaveWaitlist = useLeaveWaitlist();
   const [waitlistSheetOpen, setWaitlistSheetOpen] = useState(false);
@@ -453,12 +458,16 @@ const BookAppointment = () => {
     ? getAvailableSlots(selectedDate, totalDuration || 15, primaryService?.max_capacity ?? 1, primaryService?.id, primaryService?.latest_start_time)
     : [];
 
-  const availableSlots = isToday
+  // The customer's own bookings on the selected day: a time that overlaps one
+  // is never offered (same rule as the trigger's same-customer guard).
+  const myBusyRanges = ownBusyRanges(format(selectedDate, "yyyy-MM-dd"), user?.id, myUpcomingHere, provider.services);
+  const slotsAfterLeadTime = isToday
     ? allSlotsRaw.filter((slot) => {
         const [h, m] = slot.split(":").map(Number);
         return h * 60 + m > leadTimeCutoff;
       })
     : allSlotsRaw;
+  const availableSlots = withoutOwnOverlaps(slotsAfterLeadTime, totalDuration || 15, myBusyRanges);
 
   const groupSlotsRaw = !hasScheduledSessions && isGroupBooking
     ? getGroupSlotsWithCapacity(selectedDate, groupMaxCapacity)
@@ -471,7 +480,7 @@ const BookAppointment = () => {
       })
     : groupSlotsRaw;
 
-  const allSlotsPassed = isToday && allSlotsRaw.length > 0 && availableSlots.length === 0;
+  const allSlotsPassed = isToday && allSlotsRaw.length > 0 && slotsAfterLeadTime.length === 0;
   const allGroupSlotsPassed = isToday && groupSlotsRaw.length > 0 && availableGroupSlots.length === 0;
 
   // ── Step-2 month calendar (UI only — same availability source as before) ──
@@ -708,6 +717,8 @@ const BookAppointment = () => {
   const recoverFromRefusal = (kind: Exclude<BookingWriteErrorKind, "other">) => {
     toast.error(t(bookingRefusalMessageKey(kind)));
     queryClient.invalidateQueries({ queryKey: ["provider-bookings-public"] });
+    // The customer's own bookings decide which times are hidden for them.
+    if (kind === "own-overlap") queryClient.invalidateQueries({ queryKey: ["bookings", "upcoming-at"] });
     if (isFitnessStudio) {
       // Class flow: no time step. Refresh the spot counts; the customer stays.
       queryClient.invalidateQueries({ queryKey: ["class-booking-counts"] });
@@ -800,6 +811,10 @@ const BookAppointment = () => {
             recoverFromRefusal("slot-taken");
             return false;
           }
+          if (overlapsOwnBooking(selectedTime, totalDuration || 15, myBusyRanges)) {
+            recoverFromRefusal("own-overlap");
+            return false;
+          }
         }
       }
 
@@ -861,12 +876,10 @@ const BookAppointment = () => {
           toast.error(t("bookingCapacityFullError"));
           queryClient.invalidateQueries({ queryKey: ["class-booking-counts"] });
           queryClient.invalidateQueries({ queryKey: ["class-next-booking-counts"] });
-        } else if (error.message === "DUPLICATE_USER_BOOKING") {
-          toast.error(t("duplicateUserBookingError"));
         } else if (classifyBookingWriteError(error) !== "other") {
           // The conflict trigger refused the time: BOOKING_CONFLICT,
-          // DUPLICATE_SERVICE_BOOKING or GROUP_CLASS_FULL on PROD's body,
-          // 23505 / "no longer available" on the repo's.
+          // DUPLICATE_SERVICE_BOOKING, GROUP_CLASS_FULL, or
+          // DUPLICATE_USER_BOOKING (the customer's own overlapping booking).
           recoverFromRefusal(classifyBookingWriteError(error) as Exclude<BookingWriteErrorKind, "other">);
         } else {
           // Fitness bookings can be refused by the package triggers.
