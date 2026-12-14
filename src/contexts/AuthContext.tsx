@@ -141,8 +141,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [verifySessionAlive]);
 
+  // The sign-out button ends the login on THIS device only. supabase-js
+  // defaults to scope "global", which revokes every session of the account, so
+  // signing out on one phone logged the provider out of every other device.
+  // Local scope still revokes this device's session on the server and clears
+  // storage; SIGNED_OUT fires exactly as before.
   const signOut = async () => {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
   };
 
   return (
