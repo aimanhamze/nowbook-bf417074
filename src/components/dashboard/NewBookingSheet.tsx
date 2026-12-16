@@ -234,6 +234,17 @@ export function NewBookingSheet({ selectedDate, open: openProp, onOpenChange, pr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  // The list of times must be current every time the sheet opens. The sheet is
+  // mounted with the calendar, so opening it is not a mount and fetches nothing
+  // by itself; a booking made or cancelled elsewhere since then would be
+  // missing. Invalidating keeps the rows already in the cache on screen until
+  // the fresh ones arrive, so the list never empties or jumps.
+  const providerId = profile?.id;
+  useEffect(() => {
+    if (!open || !providerId) return;
+    queryClient.invalidateQueries({ queryKey: ["provider-bookings-public", providerId] });
+  }, [open, providerId, queryClient]);
+
   // A different service/date invalidates any previously picked time — including
   // a manually entered one, whose validity is just as day-dependent.
   useEffect(() => {
@@ -521,6 +532,17 @@ export function NewBookingSheet({ selectedDate, open: openProp, onOpenChange, pr
       const kind = classifyBookingWriteError(error);
       toast.error(kind === "other" ? t("walkInFailed") : t(bookingRefusalMessageKey(kind, "provider")));
       queryClient.invalidateQueries({ queryKey: ["provider-bookings-public", profile.id] });
+      // "This time is not available" (an overlap, or a full group slot): the
+      // chosen time can only be refused again, so drop it — a typed "other
+      // time" included — and go back to the time step, as the customer flow
+      // does. Service, staff, date, customer and notes stay as entered; Create
+      // is out of reach until a new time is picked. Any other error leaves the
+      // sheet exactly where it was.
+      if (kind === "slot-taken" || kind === "group-full") {
+        setTime("");
+        setManualTime("");
+        setStep(timeStep as 3 | 4);
+      }
       return;
     }
 

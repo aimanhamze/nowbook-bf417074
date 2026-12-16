@@ -515,6 +515,9 @@ export function useCancelBooking() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["provider-bookings-enriched"] });
+      // The busy slots too (same as reschedule): the walk-in and reschedule
+      // time lists are built from them, not from the calendar's own query.
+      queryClient.invalidateQueries({ queryKey: ["provider-bookings-public"] });
     },
   });
 }
@@ -562,6 +565,9 @@ export function useCancelGroupClass() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["provider-bookings-enriched"] });
+      // The busy slots too (same as reschedule): the walk-in and reschedule
+      // time lists are built from them, not from the calendar's own query.
+      queryClient.invalidateQueries({ queryKey: ["provider-bookings-public"] });
     },
   });
 }
@@ -578,6 +584,9 @@ export function useDeleteBooking() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["provider-bookings-enriched"] });
+      // The busy slots too (same as reschedule): the walk-in and reschedule
+      // time lists are built from them, not from the calendar's own query.
+      queryClient.invalidateQueries({ queryKey: ["provider-bookings-public"] });
     },
   });
 }
@@ -624,6 +633,9 @@ export function useApproveBooking() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["provider-bookings-enriched"] });
+      // The busy slots too (same as reschedule): the walk-in and reschedule
+      // time lists are built from them, not from the calendar's own query.
+      queryClient.invalidateQueries({ queryKey: ["provider-bookings-public"] });
     },
   });
 }
@@ -665,6 +677,9 @@ export function useRejectBooking() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["provider-bookings-enriched"] });
+      // The busy slots too (same as reschedule): the walk-in and reschedule
+      // time lists are built from them, not from the calendar's own query.
+      queryClient.invalidateQueries({ queryKey: ["provider-bookings-public"] });
     },
   });
 }

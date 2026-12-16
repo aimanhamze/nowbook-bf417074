@@ -26,13 +26,20 @@ Element.prototype.scrollTo = () => {};
 
 const inserted: Record<string, unknown>[] = [];
 const invalidated: unknown[] = [];
+/** Errors the next inserts answer with, in order; empty = the insert succeeds. */
+const insertErrors: { code: string; message: string }[] = [];
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     from: (table: string) => ({
       insert: (payload: Record<string, unknown>) => {
         inserted.push({ table, ...payload });
-        return { select: () => ({ single: () => Promise.resolve({ data: { id: "new-booking" }, error: null }) }) };
+        const error = insertErrors.shift() ?? null;
+        return {
+          select: () => ({
+            single: () => Promise.resolve(error ? { data: null, error } : { data: { id: "new-booking" }, error: null }),
+          }),
+        };
       },
     }),
   },
@@ -137,6 +144,7 @@ const createButton = () => screen.getByRole("button", { name: "walkInCreate" });
 beforeEach(() => {
   inserted.length = 0;
   invalidated.length = 0;
+  insertErrors.length = 0;
   customers = [DANA];
 });
 
@@ -307,5 +315,98 @@ describe("NewBookingSheet — both ways in write the same booking", () => {
       whatsapp_consent: false,
       staff_id: null,
     });
+  });
+});
+
+describe("NewBookingSheet — a refused save", () => {
+  const pickDanaAndCreate = async () => {
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "dana" } });
+    fireEvent.click(screen.getByText("Dana Cohen"));
+    await act(async () => {
+      fireEvent.click(createButton());
+    });
+  };
+
+  it.each([
+    { code: "23505", message: "DUPLICATE_SERVICE_BOOKING" },
+    { code: "23505", message: "BOOKING_CONFLICT" },
+    { code: "P0001", message: "GROUP_CLASS_FULL" },
+  ])("$message: back to the time step with no time chosen, everything else kept", async (error) => {
+    insertErrors.push(error);
+    renderSheet(<NewBookingSheet selectedDate={new Date()} />);
+    fireEvent.click(screen.getByRole("button", { name: "newBookingBtn" }));
+    walkToCustomerStep();
+    await pickDanaAndCreate();
+
+    // The time step again, the sheet still open, the busy slots re-read.
+    await waitFor(() => expect(screen.getByRole("button", { name: "10:30" })).toBeTruthy());
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(invalidated).toContainEqual(["provider-bookings-public", "pp"]);
+    // No Create here, and Continue waits for a new time.
+    expect(screen.queryByRole("button", { name: "walkInCreate" })).toBeNull();
+    expect((screen.getByRole("button", { name: "continue" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(inserted).toHaveLength(1);
+
+    // A new time: the customer is still there, and the second save carries it.
+    fireEvent.click(screen.getByRole("button", { name: "10:30" }));
+    fireEvent.click(screen.getByRole("button", { name: "continue" }));
+    expect(within(screen.getByRole("dialog")).getByText("Dana Cohen")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(createButton());
+    });
+    await waitFor(() => expect(inserted).toHaveLength(2));
+    expect(inserted[0]).toMatchObject({ booking_time: "10:00" });
+    expect(inserted[1]).toMatchObject({
+      booking_time: "10:30",
+      service_ids: ["svc-1"],
+      booking_date: inserted[0].booking_date,
+      customer_name: "Dana Cohen",
+      customer_phone: "050-1234567",
+    });
+  });
+
+  it("a typed \"other time\" is cleared too", async () => {
+    insertErrors.push({ code: "23505", message: "BOOKING_CONFLICT" });
+    renderSheet(<NewBookingSheet selectedDate={new Date()} />);
+    fireEvent.click(screen.getByRole("button", { name: "newBookingBtn" }));
+    fireEvent.click(screen.getByText("Cut"));
+    fireEvent.click(screen.getByRole("button", { name: "continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "pick-day" }));
+    fireEvent.click(screen.getByRole("button", { name: "walkInOtherTime" }));
+    fireEvent.change(screen.getByLabelText("walkInManualTimeLabel"), { target: { value: "13:40" } });
+    fireEvent.click(screen.getByRole("button", { name: "continue" }));
+    await pickDanaAndCreate();
+
+    await waitFor(() => expect(screen.getByLabelText("walkInManualTimeLabel")).toBeTruthy());
+    expect(inserted[0]).toMatchObject({ booking_time: "13:40" });
+    expect((screen.getByLabelText("walkInManualTimeLabel") as HTMLInputElement).value).toBe("");
+    expect((screen.getByRole("button", { name: "continue" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("any other error: the sheet stays on the customer step, as before", async () => {
+    insertErrors.push({ code: "42501", message: "new row violates row-level security policy" });
+    renderSheet(<NewBookingSheet selectedDate={new Date()} />);
+    fireEvent.click(screen.getByRole("button", { name: "newBookingBtn" }));
+    walkToCustomerStep();
+    await pickDanaAndCreate();
+
+    await waitFor(() => expect(inserted).toHaveLength(1));
+    expect(within(screen.getByRole("dialog")).getByText("Dana Cohen")).toBeTruthy();
+    expect((createButton() as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe("NewBookingSheet — fresh times", () => {
+  it("re-reads the busy slots every time it opens, not while closed", () => {
+    renderSheet(<NewBookingSheet selectedDate={new Date()} />);
+    const busy = () => invalidated.filter((k) => JSON.stringify(k) === JSON.stringify(["provider-bookings-public", "pp"]));
+    expect(busy()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "newBookingBtn" }));
+    expect(busy()).toHaveLength(1);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(busy()).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "newBookingBtn" }));
+    expect(busy()).toHaveLength(2);
   });
 });
