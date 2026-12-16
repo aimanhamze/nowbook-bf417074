@@ -67,18 +67,18 @@ vi.mock("@/components/booking/BookingMonthCalendar", () => ({
     <button type="button" onClick={() => onSelectDay(fromDate)}>pick-day</button>
   ),
 }));
-vi.mock("framer-motion", () => ({
-  AnimatePresence: ({ children }: { children: ReactNode }) => <>{children}</>,
-  motion: new Proxy(
-    {},
-    {
-      get: () =>
-        ({ children, className, onClick }: { children?: ReactNode; className?: string; onClick?: () => void }) => (
-          <div className={className} onClick={onClick}>{children}</div>
-        ),
-    },
-  ),
-}));
+vi.mock("framer-motion", () => {
+  // ONE stand-in component, the same on every render: a new one per render
+  // would remount everything inside a motion element on each keystroke, which
+  // the real library never does.
+  const Plain = ({ children, className, onClick }: { children?: ReactNode; className?: string; onClick?: () => void }) => (
+    <div className={className} onClick={onClick}>{children}</div>
+  );
+  return {
+    AnimatePresence: ({ children }: { children: ReactNode }) => <>{children}</>,
+    motion: new Proxy({}, { get: () => Plain }),
+  };
+});
 
 const { RescheduleSheet } = await import("./RescheduleSheet");
 
@@ -210,5 +210,93 @@ describe("RescheduleSheet — fresh times", () => {
     openSheet();
     expect(invalidated.slice(before)).toContainEqual(["provider-bookings-public", "pp"]);
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  });
+});
+
+describe("RescheduleSheet — where the overlap message sits", () => {
+  it("replaces the grey hint under the field, with a red border and an icon at the start of the line", async () => {
+    busyRows = [busy("14:15"), busy("16:00"), busy("17:00"), busy("20:00")];
+    openSheet();
+    toTypedTime();
+    expect(screen.getByText("rescheduleManualTimeHint")).toBeTruthy();
+    expect(field().className).not.toContain("border-destructive");
+    type("16:10");
+    await waitFor(() => expect(note()).toBeTruthy());
+
+    expect(screen.queryByText("rescheduleManualTimeHint")).toBeNull();
+    // Directly under the field: the very next element.
+    expect(field().nextElementSibling).toBe(note());
+    expect(field().className).toContain("border-destructive");
+    expect(field().className).toContain("focus-visible:ring-destructive");
+    expect(field().className).not.toContain("focus-visible:ring-ring");
+    // The icon is the first thing in the line, so it leads in every direction.
+    expect(note()!.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+    expect(note()!.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
+    expect(note()!.getAttribute("aria-live")).toBe("polite");
+    expect(field().getAttribute("aria-invalid")).toBe("true");
+
+    type("15:00");
+    expect(note()).toBeNull();
+    expect(screen.getByText("rescheduleManualTimeHint")).toBeTruthy();
+    expect(field().className).not.toContain("border-destructive");
+  });
+
+  it("scrolls into view when the message appears or names another booking, not on every keystroke", async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      busyRows = [busy("14:15"), busy("16:00"), busy("17:00"), busy("20:00")];
+    openSheet();
+    toTypedTime();
+      type("16:10");
+      await waitFor(() => expect(note()).toBeTruthy());
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      expect(scrollIntoView.mock.instances[0]).toBe(note());
+
+      type("16:20"); // still the same booking in the way
+      expect(note()).toBeTruthy();
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+      type("17:10"); // a different booking
+      expect(note()!.querySelector("bdi")?.textContent).toBe("17:00–17:30");
+      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+
+      type("15:00"); // gone …
+      expect(note()).toBeNull();
+      type("16:10"); // … and back
+      expect(scrollIntoView).toHaveBeenCalledTimes(3);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it("no animation when the user prefers reduced motion", async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const matchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...matchMedia(query), matches: query.includes("prefers-reduced-motion") })) as typeof window.matchMedia;
+    try {
+      busyRows = [busy("14:15"), busy("16:00"), busy("17:00"), busy("20:00")];
+    openSheet();
+    toTypedTime();
+      type("16:10");
+      await waitFor(() => expect(note()).toBeTruthy());
+      expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "nearest", inline: "nearest", behavior: "auto" });
+    } finally {
+      window.matchMedia = matchMedia;
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it("with the out-of-hours note too: red first, directly under the field, amber below it", async () => {
+    busyRows = [busy("14:15"), busy("20:00")];
+    openSheet();
+    toTypedTime();
+    type("20:10");
+    await waitFor(() => expect(note()).toBeTruthy());
+    const amber = screen.getByText("rescheduleManualOutOfHours");
+    expect(field().nextElementSibling).toBe(note());
+    expect(note()!.nextElementSibling).toBe(amber);
   });
 });

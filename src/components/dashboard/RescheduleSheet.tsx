@@ -570,13 +570,22 @@ export function RescheduleSheet({ booking, trigger }: { booking: EnrichedBooking
                             }}
                             aria-invalid={typedTimeBlocker ? true : undefined}
                             aria-describedby={typedTimeBlocker ? "reschedule-manual-time-overlap" : undefined}
-                            className="h-12 w-full tabular-nums"
+                            className={cn(
+                              "h-12 w-full tabular-nums",
+                              // Blocked: the red border, also while focused
+                              // (instead of the orange focus ring).
+                              typedTimeBlocker && "border-destructive focus-visible:ring-destructive",
+                            )}
                           />
-                          <p className="text-[11px] leading-relaxed text-muted-foreground">
-                            {t("rescheduleManualTimeHint")}
-                          </p>
-                          {typedTimeBlocker && (
+                          {/* Blocked: the red message takes the grey hint's
+                              place, directly under the field, so it is seen
+                              without scrolling. The hint returns when it goes. */}
+                          {typedTimeBlocker ? (
                             <TypedTimeOverlapNote id="reschedule-manual-time-overlap" blocker={typedTimeBlocker} />
+                          ) : (
+                            <p className="text-[11px] leading-relaxed text-muted-foreground">
+                              {t("rescheduleManualTimeHint")}
+                            </p>
                           )}
                           {manualIsOutOfHours && (
                             <p className="flex items-center gap-1.5 text-[11px] font-medium text-amber-600">
