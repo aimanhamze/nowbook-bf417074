@@ -54,6 +54,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { BranchSuffix } from "@/components/branch/BranchSuffix";
 import { canOfferRepeat, SERIES_MAX_COUNT, SERIES_MIN_COUNT, type SeriesDateStatus } from "@/lib/recurringSeries";
 import { useCreateRecurringSeries, useSeriesPreview } from "@/hooks/useRecurringSeries";
+import { useTypedTimeCheck } from "@/hooks/useTypedTimeCheck";
+import { TypedTimeOverlapNote } from "@/components/dashboard/TypedTimeOverlapNote";
 
 // Same expressive easing the customer BookAppointment flow uses for its step
 // slides — keeps the walk-in wizard feeling identical to the customer one.
@@ -131,6 +133,7 @@ export function NewBookingSheet({ selectedDate, open: openProp, onOpenChange, pr
     effectiveStaffId || undefined,
   );
   const queryClient = useQueryClient();
+  const { blockerFor } = useTypedTimeCheck(profile?.id);
 
   const dateFnsLocale = lang === "he" ? he : lang === "ar" ? ar : enUS;
 
@@ -377,6 +380,24 @@ export function NewBookingSheet({ selectedDate, open: openProp, onOpenChange, pr
   // window — the same DERIVED test the provider calendar badges bookings with.
   const manualIsOutOfHours = !!time && manualOpen && isOutsideDayWindow(chosenDayWindow, time);
 
+  // A TYPED time that collides with a booking the database would refuse it
+  // for: said under the field, and the way forward is closed until the time
+  // changes. Only a complete typed time is judged (`manualTime` is non-empty
+  // only while the typed value is the selection — a chip tap clears it), only
+  // for a private service, and only once the busy data is here. Hours, the
+  // grid, breaks and lead time are NOT part of it: that is what the field is
+  // for. Same lane as the insert below writes.
+  const typedTimeBlocker =
+    service && !isGroup && manualTime !== "" && time
+      ? blockerFor({
+          dateStr: format(date, "yyyy-MM-dd"),
+          time,
+          duration,
+          serviceIds: [service.id],
+          staffId: staffStepEnabled && effectiveStaffId ? effectiveStaffId : null,
+        })
+      : null;
+
   // On an overridable day the slot area above the manual entry renders nothing
   // at all (see the time step), so the manual block's divider would hang under
   // an empty region. Drop the rule and its padding in exactly that case.
@@ -453,14 +474,14 @@ export function NewBookingSheet({ selectedDate, open: openProp, onOpenChange, pr
       : step === calendarStep
       ? dateChosen
       : step === timeStep
-      ? !!time
+      ? !!time && !typedTimeBlocker
       : true;
 
   const handleNext = () => {
     if (step === 1 && service) setStep(2); // staff step when enabled, else calendar
     else if (staffStepEnabled && step === 2 && effectiveStaffId) setStep(3);
     else if (step === calendarStep && dateChosen) setStep(timeStep as 3 | 4);
-    else if (step === timeStep && time) setStep(infoStep as 4 | 5);
+    else if (step === timeStep && time && !typedTimeBlocker) setStep(infoStep as 4 | 5);
   };
 
   const handleBack = () => setStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3 | 4 | 5) : s));
@@ -486,6 +507,13 @@ export function NewBookingSheet({ selectedDate, open: openProp, onOpenChange, pr
     if (!phone.trim()) { toast.error(t("walkInPhoneRequired")); return; }
     if (consentActive && !isWhatsAppMobile(phone)) { toast.error(t("walkInWhatsappPhoneInvalid")); return; }
     if (!time) return;
+    // The typed time became blocked while the provider was on this step (the
+    // busy slots were re-read): nothing is sent. Back to the time step, where
+    // the reason is shown under the field.
+    if (typedTimeBlocker) {
+      setStep(timeStep as 3 | 4);
+      return;
+    }
 
     if (seriesActive) {
       await handleCreateSeries();
@@ -1113,11 +1141,16 @@ export function NewBookingSheet({ selectedDate, open: openProp, onOpenChange, pr
                               // this prevents.
                               setTime(normalizeBookingTime(raw) ?? "");
                             }}
+                            aria-invalid={typedTimeBlocker ? true : undefined}
+                            aria-describedby={typedTimeBlocker ? "walkin-manual-time-overlap" : undefined}
                             className="h-12 w-full tabular-nums"
                           />
                           <p className="text-[11px] leading-relaxed text-muted-foreground">
                             {t("walkInManualTimeHint")}
                           </p>
+                          {typedTimeBlocker && (
+                            <TypedTimeOverlapNote id="walkin-manual-time-overlap" blocker={typedTimeBlocker} />
+                          )}
                           {manualIsOutOfHours && (
                             <p className="flex items-center gap-1.5 text-[11px] font-medium text-amber-600">
                               <MoonStar className="h-3.5 w-3.5 shrink-0" />

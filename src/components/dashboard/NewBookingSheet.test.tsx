@@ -28,6 +28,16 @@ const inserted: Record<string, unknown>[] = [];
 const invalidated: unknown[] = [];
 /** Errors the next inserts answer with, in order; empty = the insert succeeds. */
 const insertErrors: { code: string; message: string }[] = [];
+/** What get_provider_busy_slots answers with. The sheet's day is always today. */
+let busyRows: Record<string, unknown>[] = [];
+const publicServices = [{ id: "svc-1", duration: 30, service_type: "private", max_capacity: 1, latest_start_time: null, is_parallel: false }];
+const todayKey = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const busy = (time: string, extra: Record<string, unknown> = {}) => ({
+  booking_date: todayKey(), booking_time: time, service_ids: ["svc-1"], staff_id: null, duration_override: null, ...extra,
+});
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
@@ -41,7 +51,11 @@ vi.mock("@/integrations/supabase/client", () => ({
           }),
         };
       },
+      // provider_services, read by the typed-time check.
+      select: () => ({ eq: () => Promise.resolve({ data: publicServices, error: null }) }),
     }),
+    // get_provider_busy_slots, read by the typed-time check.
+    rpc: () => ({ range: () => Promise.resolve({ data: busyRows, error: null }) }),
   },
 }));
 vi.mock("@/contexts/LangContext", () => ({ useLang: () => ({ lang: "he", t: (k: string) => k, isRtl: true }) }));
@@ -145,6 +159,7 @@ beforeEach(() => {
   inserted.length = 0;
   invalidated.length = 0;
   insertErrors.length = 0;
+  busyRows = [];
   customers = [DANA];
 });
 
@@ -408,5 +423,128 @@ describe("NewBookingSheet — fresh times", () => {
     expect(busy()).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "newBookingBtn" }));
     expect(busy()).toHaveLength(2);
+  });
+});
+
+describe("NewBookingSheet — a typed time that overlaps a booking", () => {
+  /** Service → day → the time step, with the "other time" field open. */
+  const walkToTypedTime = () => {
+    fireEvent.click(screen.getByRole("button", { name: "newBookingBtn" }));
+    fireEvent.click(screen.getByText("Cut"));
+    fireEvent.click(screen.getByRole("button", { name: "continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "pick-day" }));
+    fireEvent.click(screen.getByRole("button", { name: "walkInOtherTime" }));
+  };
+  const field = () => screen.getByLabelText("walkInManualTimeLabel") as HTMLInputElement;
+  const type = (value: string) => fireEvent.change(field(), { target: { value } });
+  const continueButton = () => screen.getByRole("button", { name: "continue" }) as HTMLButtonElement;
+  const note = () => document.getElementById("walkin-manual-time-overlap");
+
+  it("says which booking is in the way and closes Continue until the time changes", async () => {
+    busyRows = [busy("14:15")]; // 14:15–14:45
+    renderSheet(<NewBookingSheet selectedDate={new Date()} />);
+    walkToTypedTime();
+    type("14:30");
+
+    await waitFor(() => expect(note()).toBeTruthy());
+    // The sentence around the range (the mock t() returns the key), and the
+    // range itself isolated left to right.
+    expect(note()!.getAttribute("aria-live")).toBe("polite");
+    const range = note()!.querySelector("bdi");
+    expect(range?.getAttribute("dir")).toBe("ltr");
+    expect(range?.textContent).toBe("14:15–14:45");
+    expect(field().getAttribute("aria-invalid")).toBe("true");
+    expect(field().getAttribute("aria-describedby")).toBe("walkin-manual-time-overlap");
+    expect(continueButton().disabled).toBe(true);
+
+    // A free time: the message goes, Continue opens.
+    type("14:45");
+    expect(note()).toBeNull();
+    expect(field().getAttribute("aria-invalid")).toBeNull();
+    expect(continueButton().disabled).toBe(false);
+  });
+
+  it("a half-typed time shows nothing", async () => {
+    busyRows = [busy("14:15")];
+    renderSheet(<NewBookingSheet selectedDate={new Date()} />);
+    walkToTypedTime();
+    type("14:30");
+    await waitFor(() => expect(note()).toBeTruthy());
+    type("");
+    expect(note()).toBeNull();
+    expect(continueButton().disabled).toBe(true); // no time at all
+  });
+
+  it("off the grid and outside the hours stay allowed", async () => {
+    busyRows = [busy("14:15")];
+    renderSheet(<NewBookingSheet selectedDate={new Date()} />);
+    walkToTypedTime();
+    type("14:30");
+    await waitFor(() => expect(note()).toBeTruthy()); // the busy data is here
+    for (const free of ["13:07", "23:40", "05:00"]) {
+      type(free);
+      expect(note()).toBeNull();
+      expect(continueButton().disabled).toBe(false);
+    }
+  });
+
+  it("a time picked from the list is not checked", async () => {
+    busyRows = [busy("10:00"), busy("14:15")];
+    renderSheet(<NewBookingSheet selectedDate={new Date()} />);
+    walkToTypedTime();
+    type("14:30");
+    await waitFor(() => expect(note()).toBeTruthy());
+    // The (mocked) list offers 10:00 although a booking sits there.
+    fireEvent.click(screen.getByRole("button", { name: "10:00" }));
+    expect(note()).toBeNull();
+    expect(continueButton().disabled).toBe(false);
+  });
+
+  it("another staff lane and a class booking do not block", async () => {
+    busyRows = [busy("14:15", { staff_id: "staff-a" }), busy("16:00", { service_ids: [] })];
+    renderSheet(<NewBookingSheet selectedDate={new Date()} />);
+    walkToTypedTime();
+    type("14:30");
+    // Give the busy data time to arrive, then: still nothing.
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(note()).toBeNull();
+    type("16:10");
+    expect(note()).toBeNull();
+    expect(continueButton().disabled).toBe(false);
+  });
+
+  it("blocked later, on the customer step: Create goes back to the time step and sends nothing", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <NewBookingSheet selectedDate={new Date()} />
+      </QueryClientProvider>,
+    );
+    walkToTypedTime();
+    type("14:30");
+    fireEvent.click(continueButton());
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "dana" } });
+    fireEvent.click(screen.getByText("Dana Cohen"));
+    expect((createButton() as HTMLButtonElement).disabled).toBe(false);
+
+    // The first read of the busy slots (nothing booked) has landed.
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+
+    // Somebody books 14:15 meanwhile, and the busy slots are re-read.
+    busyRows = [busy("14:15")];
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["provider-bookings-public", "pp"] });
+      // React Query hands the new rows to the sheet on its next tick.
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      fireEvent.click(createButton());
+    });
+
+    expect(inserted).toHaveLength(0);
+    await waitFor(() => expect(note()).toBeTruthy());
+    expect(field().value).toBe("14:30"); // kept, so the provider sees what clashed
+    expect(note()!.querySelector("bdi")?.textContent).toBe("14:15–14:45");
+    expect(continueButton().disabled).toBe(true);
   });
 });

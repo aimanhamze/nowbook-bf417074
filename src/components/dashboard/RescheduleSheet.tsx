@@ -50,6 +50,8 @@ import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { bookingRefusalMessageKey, classifyBookingWriteError } from "@/lib/bookingWriteError";
 import { BranchSuffix } from "@/components/branch/BranchSuffix";
+import { useTypedTimeCheck } from "@/hooks/useTypedTimeCheck";
+import { TypedTimeOverlapNote } from "@/components/dashboard/TypedTimeOverlapNote";
 
 // Same expressive easing the customer + walk-in flows use for their step slides.
 const SPRING = { duration: 0.5, ease: [0.16, 1, 0.3, 1] } as const;
@@ -80,6 +82,7 @@ export function RescheduleSheet({ booking, trigger }: { booking: EnrichedBooking
   } = useRealAvailability(profile?.id, booking.staff_id);
   const reschedule = useRescheduleBooking();
   const queryClient = useQueryClient();
+  const { blockerFor } = useTypedTimeCheck(profile?.id);
 
   const dateFnsLocale = lang === "he" ? he : lang === "ar" ? ar : enUS;
 
@@ -138,6 +141,16 @@ export function RescheduleSheet({ booking, trigger }: { booking: EnrichedBooking
     setPendingOffDay(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  // The times must be current every time the sheet opens (same as the walk-in
+  // sheet): the sheet is mounted with its booking card, so opening it fetches
+  // nothing by itself. The cached rows stay on screen until the fresh ones
+  // arrive, so the list never empties or jumps.
+  const providerId = profile?.id;
+  useEffect(() => {
+    if (!open || !providerId) return;
+    queryClient.invalidateQueries({ queryKey: ["provider-bookings-public", providerId] });
+  }, [open, providerId, queryClient]);
 
   // A different day invalidates any previously picked time — typed or tapped.
   // manualOpen is deliberately NOT reset here: commitDaySelection sets it in the
@@ -241,10 +254,28 @@ export function RescheduleSheet({ booking, trigger }: { booking: EnrichedBooking
   const selectedDayOverridable = dateChosen && dayIsOverridable(date);
   const slotAreaEmpty = !!primaryService && !hasSlots && selectedDayOverridable;
 
+  // A TYPED time that collides with a booking the database would refuse it
+  // for: said under the field, and Confirm is closed until the time changes.
+  // Only a complete typed time, only a private service, only once the busy
+  // data is here; hours, grid, breaks and lead time are not part of it. The
+  // booking being moved is taken out first, so it can be shifted within its
+  // own slot — which the offered list cannot do.
+  const typedTimeBlocker =
+    primaryService && !isGroup && manualTime !== "" && time
+      ? blockerFor({
+          dateStr: format(date, "yyyy-MM-dd"),
+          time,
+          duration,
+          serviceIds: booking.service_ids ?? [],
+          staffId: booking.staff_id,
+          own: booking,
+        })
+      : null;
+
   const currentDate = parseISO(booking.booking_date);
 
   const handleConfirm = () => {
-    if (!time || reschedule.isPending) return;
+    if (!time || typedTimeBlocker || reschedule.isPending) return;
     reschedule.mutate(
       { bookingId: booking.id, newDate: format(date, "yyyy-MM-dd"), newTime: time },
       {
@@ -537,11 +568,16 @@ export function RescheduleSheet({ booking, trigger }: { booking: EnrichedBooking
                               // leaking an unpadded value (see lib/bookingTime).
                               setTime(normalizeBookingTime(raw) ?? "");
                             }}
+                            aria-invalid={typedTimeBlocker ? true : undefined}
+                            aria-describedby={typedTimeBlocker ? "reschedule-manual-time-overlap" : undefined}
                             className="h-12 w-full tabular-nums"
                           />
                           <p className="text-[11px] leading-relaxed text-muted-foreground">
                             {t("rescheduleManualTimeHint")}
                           </p>
+                          {typedTimeBlocker && (
+                            <TypedTimeOverlapNote id="reschedule-manual-time-overlap" blocker={typedTimeBlocker} />
+                          )}
                           {manualIsOutOfHours && (
                             <p className="flex items-center gap-1.5 text-[11px] font-medium text-amber-600">
                               <MoonStar className="h-3.5 w-3.5 shrink-0" />
@@ -572,10 +608,10 @@ export function RescheduleSheet({ booking, trigger }: { booking: EnrichedBooking
                 {t("back")}
               </Button>
             )}
-            <motion.div whileTap={time && !reschedule.isPending ? { scale: 0.98 } : undefined} className="flex-1">
+            <motion.div whileTap={time && !typedTimeBlocker && !reschedule.isPending ? { scale: 0.98 } : undefined} className="flex-1">
               <Button
                 className="h-12 w-full text-base font-semibold"
-                disabled={!time || reschedule.isPending || step !== 2}
+                disabled={!time || !!typedTimeBlocker || reschedule.isPending || step !== 2}
                 onClick={handleConfirm}
               >
                 {reschedule.isPending ? (
