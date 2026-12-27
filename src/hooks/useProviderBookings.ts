@@ -602,14 +602,20 @@ export function useApproveBooking() {
         .eq("id", bookingId)
         .single();
 
-      const { error } = await supabase
+      // Only a booking that is STILL pending can be approved: this screen may be
+      // old, and the booking already cancelled or approved elsewhere. .select()
+      // shows whether a row changed — a zero-row update is not an error.
+      const { data: approved, error } = await supabase
         .from("bookings")
         .update({ status: "confirmed" })
-        .eq("id", bookingId);
+        .eq("id", bookingId)
+        .eq("status", "pending")
+        .select("id");
       if (error) {
         console.error("Approve booking error:", error);
         throw error;
       }
+      if (!approved || approved.length === 0) throw new BookingAlreadyHandledError();
 
       // The booking is now confirmed. Fire the WhatsApp confirmation as a side
       // effect — never awaited, so SendPulse being slow or down cannot delay or
@@ -632,6 +638,12 @@ export function useApproveBooking() {
         });
       }
     },
+    onError: (err) => {
+      // Someone else handled it: refresh what this screen shows.
+      if (!(err instanceof BookingAlreadyHandledError)) return;
+      queryClient.invalidateQueries({ queryKey: ["provider-bookings-enriched"] });
+      queryClient.invalidateQueries({ queryKey: ["provider-bookings-public"] });
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["provider-bookings-enriched"] });
       // The busy slots too (same as reschedule): the walk-in and reschedule
@@ -641,7 +653,7 @@ export function useApproveBooking() {
   });
 }
 
-/** The booking was no longer pending, so the reject changed nothing. */
+/** The booking was no longer pending, so the approve or reject changed nothing. */
 export class BookingAlreadyHandledError extends Error {
   constructor() {
     super("BOOKING_ALREADY_HANDLED");

@@ -456,7 +456,7 @@ function BookingCard({ booking, index, color = null, showDurationEditor = false 
             className="flex-1 text-xs h-8 text-emerald-700 border-emerald-300 hover:bg-emerald-50"
             onClick={() => approveBooking.mutate(booking.id, {
               onSuccess: () => toast.success("התור אושר ✅"),
-              onError: () => toast.error("שגיאה באישור התור"),
+              onError: (err) => toast.error(err instanceof BookingAlreadyHandledError ? t("reAlreadyHandled") : "שגיאה באישור התור"),
             })}
             disabled={approveBooking.isPending || rejectBooking.isPending}
           >

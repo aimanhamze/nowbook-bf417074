@@ -94,7 +94,7 @@ function PendingCard({ booking, index, depositTemplate, depositEnabled, business
     if (approveBooking.isPending || rejectBooking.isPending) return;
     approveBooking.mutate(booking.id, {
       onSuccess: () => toast.success(t("reApproved")),
-      onError: () => toast.error(t("reApproveError")),
+      onError: (err) => toast.error(t(err instanceof BookingAlreadyHandledError ? "reAlreadyHandled" : "reApproveError")),
     });
   };
 
