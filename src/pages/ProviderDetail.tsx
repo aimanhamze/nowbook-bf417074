@@ -31,6 +31,7 @@ import { useProviderPackages, useMyPackagesAt, useRequestPackage } from "@/hooks
 import { packageErrorKey } from "@/hooks/usePackageActions";
 import { MyPackageCard } from "@/components/packages/MyPackageCard";
 import { UpcomingAppointmentCard } from "@/components/provider-detail/UpcomingAppointmentCard";
+import { ServiceDescription } from "@/components/booking/ServiceDescription";
 import { WaitlistRow } from "@/components/provider-detail/WaitlistRow";
 import { OtherBranches } from "@/components/provider-detail/OtherBranches";
 import { CollapsingHeader, HeaderIconButton } from "@/components/provider-detail/CollapsingHeader";
@@ -876,7 +877,9 @@ export const ProviderDetail = ({ providerId, slugState }: ProviderDetailProps = 
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.25 + i * 0.06, duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-                className="surface-soft flex items-center gap-3.5 rounded-2xl p-4 transition-colors hover:border-accent/30"
+                className={`surface-soft flex gap-3.5 rounded-2xl p-4 transition-colors hover:border-accent/30 ${
+                  service.description ? "items-start" : "items-center"
+                }`}
               >
                 {/* Same fixed tile either way; an image only replaces the icon inside it. */}
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-accent/10 text-accent">
@@ -897,6 +900,7 @@ export const ProviderDetail = ({ providerId, slugState }: ProviderDetailProps = 
                 </div>
                 <div className="min-w-0 flex-1 text-start">
                   <p className="line-clamp-2 text-sm font-medium leading-snug">{service.name[lang]}</p>
+                  <ServiceDescription text={service.description} />
                   <span className="mt-1 inline-flex items-center gap-1 text-[11px] text-muted-foreground">
                     <Clock className="h-3 w-3" />
                     {service.duration} {t("min")}

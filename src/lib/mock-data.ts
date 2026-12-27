@@ -13,6 +13,7 @@ export interface Service {
   customer_notes_enabled?: boolean; // provider opted to collect a note before booking
   customer_notes_placeholder?: string | null; // guidance text shown in the customer's notes field
   image_url?: string | null; // optional illustrative image; null = show the default icon
+  description?: string | null; // optional provider text about the service; null = show nothing
 }
 
 export interface Provider {

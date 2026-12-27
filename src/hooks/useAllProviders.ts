@@ -82,6 +82,8 @@ export interface DbService {
   // Optional service image (added by 20261106000001 migration; same
   // typed-here-before-regen convention as cancellation_notice_hours).
   image_url?: string | null;
+  // Optional text about the service (20261227000001 migration).
+  description?: string | null;
 }
 
 export interface SlotCapacity {
@@ -137,6 +139,7 @@ export function dbProviderToProvider(dbp: DbProvider, services: DbService[], rev
       customer_notes_placeholder: s.customer_notes_placeholder ?? null,
       // Blank string treated as "no image" so the UI never renders an empty <img>.
       image_url: s.image_url?.trim() || null,
+      description: s.description?.trim() || null,
     })),
   };
 }

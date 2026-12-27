@@ -71,6 +71,17 @@ describe("dbProviderToProvider — service image_url", () => {
   });
 });
 
+describe("dbProviderToProvider — service description", () => {
+  it("passes the text through; missing, empty and blank become null", () => {
+    const p = dbProviderToProvider(dbProvider, [
+      service({ id: "a", description: "one\ntwo" }),
+      service({ id: "b" }),
+      service({ id: "c", description: "  " }),
+    ]);
+    expect(p.services.map((s) => s.description)).toEqual(["one\ntwo", null, null]);
+  });
+});
+
 describe("dbProviderToProvider — ownerId", () => {
   it("carries user_id through as ownerId (groups branches for 'Other branches')", () => {
     expect(dbProviderToProvider(dbProvider, []).ownerId).toBe("u1");

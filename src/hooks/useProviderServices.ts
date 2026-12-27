@@ -59,6 +59,8 @@ export function useProviderServices(enabled = true) {
     mutationFn: async (service: {
       id?: string;
       name: string;
+      // Required, so no caller can wipe a stored text by leaving it out.
+      description: string | null;
       duration: number;
       price: number;
       service_type: 'private' | 'group';
@@ -84,6 +86,7 @@ export function useProviderServices(enabled = true) {
       const resolvedType = isFitness ? service.service_type : 'private';
       const payload = {
         name: service.name,
+        description: service.description,
         duration: service.duration,
         price: service.price,
         service_type: resolvedType,

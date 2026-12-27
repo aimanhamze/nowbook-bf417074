@@ -6,6 +6,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -35,8 +36,11 @@ import { EditSheet, Field, NavRow, SettingsGroup, SwitchRow } from "./SettingsRo
 import { GROUP_HEADING, LIST } from "./settingsList";
 
 // Same rules and bounds as before; messages are translation keys now.
+// The description limit mirrors the DB check provider_services_description_length.
+const DESCRIPTION_MAX = 300;
 const serviceSchema = z.object({
   name: z.string().min(1, "svErrName").max(100, "pfErrTooLong"),
+  description: z.string().max(DESCRIPTION_MAX, "pfErrTooLong"),
   duration: z.number().min(5, "svErrDurationMin").max(480, "svErrDurationMax"),
   price: z.number().min(0, "svErrPrice").max(99999, "svErrPriceMax"),
   max_capacity: z.number().min(2, "svErrGroupMin").max(100, "svErrGroupMax"),
@@ -51,6 +55,7 @@ const SHOW_PRIVATE_CAPACITY = false;
 type EditState = {
   id?: string;
   name: string;
+  description: string;
   duration: number;
   price: number;
   service_type: 'private' | 'group';
@@ -126,6 +131,7 @@ export function ServicesTab() {
     if (!editing || upsertService.isPending) return;
     const result = serviceSchema.omit({ max_capacity: editing.service_type === 'private' }).safeParse({
       name: editing.name.trim(),
+      description: editing.description.trim(),
       duration: editing.duration,
       price: editing.price,
       ...(editing.service_type === 'group' ? { max_capacity: editing.max_capacity } : {}),
@@ -154,6 +160,7 @@ export function ServicesTab() {
       const { imageError } = await upsertService.mutateAsync({
         id: editing.id,
         name: editing.name.trim(),
+        description: editing.description.trim() || null,
         duration: editing.duration,
         price: editing.price,
         service_type: editing.service_type,
@@ -235,13 +242,14 @@ export function ServicesTab() {
     }
   };
 
-  const openNew = () => setEditing({ name: "", duration: 60, price: 0, service_type: 'private', max_capacity: 1, latest_start_time: "", customer_notes_enabled: false, customer_notes_placeholder: "", color: DEFAULT_SERVICE_COLOR, image_url: null, imageFile: null, imagePreview: null, removeImage: false });
+  const openNew = () => setEditing({ name: "", description: "", duration: 60, price: 0, service_type: 'private', max_capacity: 1, latest_start_time: "", customer_notes_enabled: false, customer_notes_placeholder: "", color: DEFAULT_SERVICE_COLOR, image_url: null, imageFile: null, imagePreview: null, removeImage: false });
 
   const openEdit = (svc: Service) => {
     setNewDate({ date: format(new Date(), "yyyy-MM-dd"), time: "09:00" });
     setEditing({
       id: svc.id,
       name: svc.name,
+      description: svc.description ?? "",
       duration: svc.duration,
       price: svc.price,
       service_type: (svc.service_type as 'private' | 'group') || 'private',
@@ -363,6 +371,13 @@ export function ServicesTab() {
             <Field label={t("serviceName")} htmlFor="sv-name">
               <Input id="sv-name" value={editing.name} maxLength={100} className="h-12 rounded-xl"
                 onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+            </Field>
+
+            <Field label={t("serviceDescription")} htmlFor="sv-description"
+              help={<span className="flex justify-between gap-3"><span>{t("serviceDescriptionHelper")}</span><span dir="ltr" className="tabular-nums">{editing.description.length}/{DESCRIPTION_MAX}</span></span>}>
+              <Textarea id="sv-description" rows={3} value={editing.description} maxLength={DESCRIPTION_MAX}
+                placeholder={t("serviceDescriptionPlaceholder")} className="rounded-xl text-sm leading-relaxed"
+                onChange={(e) => setEditing({ ...editing, description: e.target.value })} />
             </Field>
 
             {/* Service image — optional. The 48px tile matches the customer-side

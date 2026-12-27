@@ -70,7 +70,7 @@ describe("ServicesTab", () => {
     fireEvent.click(within(dialog()).getByRole("button", { name: "latestStartTimeClear" }));
     fireEvent.click(within(dialog()).getByRole("button", { name: "save" }));
     await waitFor(() => expect(m.upsertService.mutateAsync).toHaveBeenCalledWith({
-      id: "s1", name: "Haircut", duration: 30, price: 60, service_type: "private", color: "#3b82f6",
+      id: "s1", name: "Haircut", description: null, duration: 30, price: 60, service_type: "private", color: "#3b82f6",
       max_capacity: 1, latest_start_time: null, customer_notes_enabled: false,
       customer_notes_placeholder: "הוסף הערות לשירות...",
       imageFile: null, removeImage: false, current_image_url: null,
@@ -128,5 +128,48 @@ describe("ServicesTab", () => {
     fireEvent.click(await screen.findByRole("button", { name: "deleteService", hidden: false }));
     await waitFor(() => expect(m.deleteService.mutateAsync).toHaveBeenCalledWith("s1"));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("serviceHasBookings"));
+  });
+
+  describe("description", () => {
+    const field = () => within(dialog()).getByLabelText("serviceDescription");
+    const save = () => fireEvent.click(within(dialog()).getByRole("button", { name: "save" }));
+    const saved = () => m.upsertService.mutateAsync.mock.calls[0][0];
+
+    it("a new service saves the text, trimmed, with its line breaks", async () => {
+      render(<ServicesTab />);
+      fireEvent.click(screen.getByRole("button", { name: /addService/ }));
+      expect(field()).toHaveValue("");
+      fireEvent.change(within(dialog()).getByLabelText("serviceName"), { target: { value: "Beard" } });
+      fireEvent.change(field(), { target: { value: "  line one\nline two  " } });
+      save();
+      await waitFor(() => expect(m.upsertService.mutateAsync).toHaveBeenCalled());
+      expect(saved()).toMatchObject({ id: undefined, name: "Beard", description: "line one\nline two" });
+    });
+
+    it("editing loads the stored text, and clearing it saves NULL", async () => {
+      services[0].description = "Wash included";
+      render(<ServicesTab />);
+      fireEvent.click(screen.getByRole("button", { name: /Haircut/ }));
+      expect(field()).toHaveValue("Wash included");
+      expect(within(dialog()).getByText("13/300")).toBeInTheDocument();
+      fireEvent.change(field(), { target: { value: "   " } });
+      save();
+      await waitFor(() => expect(m.upsertService.mutateAsync).toHaveBeenCalled());
+      expect(saved().description).toBeNull();
+    });
+
+    it("300 characters save, 301 are refused", async () => {
+      render(<ServicesTab />);
+      fireEvent.click(screen.getByRole("button", { name: /Haircut/ }));
+      expect(field()).toHaveAttribute("maxlength", "300");
+      fireEvent.change(field(), { target: { value: "א".repeat(301) } });
+      save();
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("pfErrTooLong"));
+      expect(m.upsertService.mutateAsync).not.toHaveBeenCalled();
+      fireEvent.change(field(), { target: { value: "א".repeat(300) } });
+      save();
+      await waitFor(() => expect(m.upsertService.mutateAsync).toHaveBeenCalled());
+      expect(saved().description).toHaveLength(300);
+    });
   });
 });

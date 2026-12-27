@@ -41,6 +41,7 @@ import { ownBusyRanges, overlapsOwnBooking, withoutOwnOverlaps } from "@/lib/own
 import { useConfirmOnce } from "@/hooks/useConfirmOnce";
 import { bookingRefusalMessageKey, classifyBookingWriteError, type BookingWriteErrorKind } from "@/lib/bookingWriteError";
 import { isWaitlistableDay, possibleWindows, waitlistDateLabel } from "@/lib/waitlistDay";
+import { ServiceDescription } from "@/components/booking/ServiceDescription";
 import { WaitlistJoinSheet } from "@/components/booking/WaitlistJoinSheet";
 import { WaitlistLeaveDialog } from "@/components/booking/WaitlistLeaveDialog";
 
@@ -1607,20 +1608,22 @@ const BookAppointment = () => {
                   const isGroup = service.service_type === "group";
                   const sessionCount = allSessions.filter((s) => s.service_id === service.id).length;
 
-                  return (
-                    <motion.button
-                      key={service.id}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ ...SPRING, delay: i * 0.06 }}
-                      onClick={() => toggleService(service)}
-                      className={cn(
-                        "flex w-full items-center gap-3.5 rounded-3xl border p-4 text-start transition-all active:scale-[0.98]",
-                        isSelected
-                          ? "border-accent/60 bg-accent/[0.08] ring-2 ring-accent/25 shadow-[0_10px_28px_-14px_hsl(var(--accent)/0.45)]"
-                          : "border-white/60 bg-white/70 shadow-[0_6px_16px_-10px_rgba(120,70,30,0.15)] backdrop-blur-md hover:border-accent/30"
-                      )}
-                    >
+                  const described = !!service.description;
+                  const cardId = `service-${service.id}`;
+                  const cardClass = cn(
+                    "flex w-full gap-3.5 rounded-3xl border p-4 text-start transition-all",
+                    described ? "relative items-start" : "items-center active:scale-[0.98]",
+                    isSelected
+                      ? "border-accent/60 bg-accent/[0.08] ring-2 ring-accent/25 shadow-[0_10px_28px_-14px_hsl(var(--accent)/0.45)]"
+                      : "border-white/60 bg-white/70 shadow-[0_6px_16px_-10px_rgba(120,70,30,0.15)] backdrop-blur-md hover:border-accent/30"
+                  );
+                  const cardMotion = {
+                    initial: { opacity: 0, y: 8 },
+                    animate: { opacity: 1, y: 0 },
+                    transition: { ...SPRING, delay: i * 0.06 },
+                  };
+                  const cardBody = (
+                    <>
                       {/* Icon tile — a service image, when set, fills the same
                           fixed tile instead of the icon (no layout change). */}
                       <div
@@ -1644,19 +1647,20 @@ const BookAppointment = () => {
                       {/* Details */}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-[15px] font-bold leading-tight">{service.name[lang]}</p>
+                          <p id={described ? `${cardId}-name` : undefined} className="text-[15px] font-bold leading-tight">{service.name[lang]}</p>
                           {isGroup && (
                             <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-accent/10 text-accent font-semibold">
                               <Users className="h-2.5 w-2.5" /> {t("groupClass")}
                             </span>
                           )}
                         </div>
+                        <ServiceDescription text={service.description} />
                         {service.latest_start_time && (
                           <p className="mt-0.5 text-[11px] text-orange-600 font-medium">
                             {t("availableUntil").replace("{time}", service.latest_start_time.slice(0, 5))}
                           </p>
                         )}
-                        <div className="mt-1.5 flex items-center gap-2 flex-wrap">
+                        <div id={described ? `${cardId}-meta` : undefined} className="mt-1.5 flex items-center gap-2 flex-wrap">
                           <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[11px] text-muted-foreground">
                             <Clock className="h-3 w-3" />
                             {service.duration} {t("min")}
@@ -1679,7 +1683,7 @@ const BookAppointment = () => {
                       {/* Price + selection indicator */}
                       <div className="flex shrink-0 flex-col items-end gap-2">
                         {provider.showPrices && service.price > 0 && (
-                          <div className="text-end leading-none">
+                          <div id={described ? `${cardId}-price` : undefined} className="text-end leading-none">
                             <span className="text-xs font-semibold text-accent">₪</span>
                             <span className="text-lg font-black tracking-tight">{service.price}</span>
                           </div>
@@ -1693,7 +1697,33 @@ const BookAppointment = () => {
                           {isSelected && <Check className="h-3.5 w-3.5 text-accent-foreground" />}
                         </div>
                       </div>
-                    </motion.button>
+                    </>
+                  );
+
+                  if (!described) {
+                    return (
+                      <motion.button key={service.id} {...cardMotion} onClick={() => toggleService(service)} className={cardClass}>
+                        {cardBody}
+                      </motion.button>
+                    );
+                  }
+
+                  // With a description the card holds its own "read more"
+                  // button, and a button cannot sit inside a button. So the
+                  // select button is a transparent layer over the whole card;
+                  // the content lets taps through to it, except "read more",
+                  // which is not its descendant and so can never toggle the
+                  // service (which would also clear the date and time).
+                  return (
+                    <motion.div key={service.id} {...cardMotion} className={cardClass}>
+                      <button
+                        type="button"
+                        onClick={() => toggleService(service)}
+                        aria-labelledby={`${cardId}-name ${cardId}-meta ${cardId}-price`}
+                        className="absolute inset-0 rounded-3xl"
+                      />
+                      <div className="pointer-events-none contents">{cardBody}</div>
+                    </motion.div>
                   );
                 })}
               </div>
