@@ -1040,6 +1040,7 @@ export type Database = {
           created_at: string
           customer_notes_enabled: boolean | null
           customer_notes_placeholder: string | null
+          description: string | null
           duration: number
           id: string
           image_url: string | null
@@ -1061,6 +1062,7 @@ export type Database = {
           created_at?: string
           customer_notes_enabled?: boolean | null
           customer_notes_placeholder?: string | null
+          description?: string | null
           duration?: number
           id?: string
           image_url?: string | null
@@ -1081,6 +1083,7 @@ export type Database = {
           created_at?: string
           customer_notes_enabled?: boolean | null
           customer_notes_placeholder?: string | null
+          description?: string | null
           duration?: number
           id?: string
           image_url?: string | null
