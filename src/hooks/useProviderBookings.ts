@@ -10,6 +10,7 @@ import {
   notifyBookingConfirmed,
   notifyBookingCancelled,
   notifyBookingsCancelled,
+  notifyBookingDeclined,
 } from "@/lib/whatsappConfirm";
 
 export interface EnrichedBooking {
@@ -640,6 +641,14 @@ export function useApproveBooking() {
   });
 }
 
+/** The booking was no longer pending, so the reject changed nothing. */
+export class BookingAlreadyHandledError extends Error {
+  constructor() {
+    super("BOOKING_ALREADY_HANDLED");
+    this.name = "BookingAlreadyHandledError";
+  }
+}
+
 export function useRejectBooking() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -650,14 +659,24 @@ export function useRejectBooking() {
         .eq("id", bookingId)
         .single();
 
-      const { error } = await supabase
+      // Only a booking that is STILL pending can be rejected: this screen may be
+      // old, and the booking already approved or cancelled elsewhere. .select()
+      // shows whether a row changed — a zero-row update is not an error.
+      const { data: rejected, error } = await supabase
         .from("bookings")
         .update({ status: "cancelled" })
-        .eq("id", bookingId);
+        .eq("id", bookingId)
+        .eq("status", "pending")
+        .select("id");
       if (error) {
         console.error("Reject booking error:", error);
         throw error;
       }
+      if (!rejected || rejected.length === 0) throw new BookingAlreadyHandledError();
+
+      // DECLINED, not cancelled: this was a request awaiting an answer.
+      // Fire-and-forget, so a messaging failure cannot fail the rejection.
+      notifyBookingDeclined(bookingId);
 
       if (booking) {
         const { data: provider } = await supabase
@@ -674,6 +693,12 @@ export function useRejectBooking() {
           type: "booking_cancelled",
         });
       }
+    },
+    onError: (err) => {
+      // Someone else handled it: refresh what this screen shows.
+      if (!(err instanceof BookingAlreadyHandledError)) return;
+      queryClient.invalidateQueries({ queryKey: ["provider-bookings-enriched"] });
+      queryClient.invalidateQueries({ queryKey: ["provider-bookings-public"] });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["provider-bookings-enriched"] });

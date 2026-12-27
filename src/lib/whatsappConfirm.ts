@@ -20,7 +20,7 @@
 import { supabase } from "@/integrations/supabase/client";
 
 /** Message kinds the Edge Function serves. Mirrors MESSAGE_KINDS there. */
-type MessageKind = "booking_confirm" | "booking_cancelled";
+type MessageKind = "booking_confirm" | "booking_cancelled" | "booking_declined";
 
 /**
  * Awaitable form. Resolves on success AND on every failure — it never rejects,
@@ -62,10 +62,21 @@ export function notifyBookingConfirmed(bookingId: string): void {
  * Also NOT called from useRejectBooking: declining a pending request is not the
  * same event as cancelling a confirmed appointment, and the cancellation
  * template would tell the customer an appointment was cancelled that they were
- * never told they had.
+ * never told they had. That path uses notifyBookingDeclined below.
  */
 export function notifyBookingCancelled(bookingId: string): void {
   invokeWhatsApp(bookingId, "booking_cancelled");
+}
+
+/**
+ * Call ONLY from useRejectBooking, and only after its update really moved the
+ * booking from 'pending' to 'cancelled'. A declined request and a cancelled
+ * appointment both end at status='cancelled', so the database cannot tell them
+ * apart: which message the customer gets is decided by which helper is called.
+ * The Edge Function refuses this kind from a customer (403).
+ */
+export function notifyBookingDeclined(bookingId: string): void {
+  invokeWhatsApp(bookingId, "booking_declined");
 }
 
 /**

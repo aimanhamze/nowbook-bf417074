@@ -9,7 +9,7 @@ import { useNavigate } from "react-router-dom";
 import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import { useLang } from "@/contexts/LangContext";
-import { useProviderBookingsAhead, useCancelBooking, useDeleteBooking, useCancelGroupClass, useApproveBooking, useRejectBooking, useSaveTreatmentNote, useSetDurationOverride, type EnrichedBooking } from "@/hooks/useProviderBookings";
+import { useProviderBookingsAhead, useCancelBooking, useDeleteBooking, useCancelGroupClass, useApproveBooking, useRejectBooking, BookingAlreadyHandledError, useSaveTreatmentNote, useSetDurationOverride, type EnrichedBooking } from "@/hooks/useProviderBookings";
 import { useCalendarBookings } from "@/hooks/useCalendarBookings";
 import { useProviderProfile } from "@/hooks/useProviderProfile";
 import { useProviderServices } from "@/hooks/useProviderServices";
@@ -468,7 +468,7 @@ function BookingCard({ booking, index, color = null, showDurationEditor = false 
             className="flex-1 text-xs h-8 text-red-600 border-red-200 hover:bg-red-50"
             onClick={() => rejectBooking.mutate(booking.id, {
               onSuccess: () => toast.success("התור נדחה"),
-              onError: () => toast.error("שגיאה בדחיית התור"),
+              onError: (err) => toast.error(err instanceof BookingAlreadyHandledError ? t("reAlreadyHandled") : "שגיאה בדחיית התור"),
             })}
             disabled={approveBooking.isPending || rejectBooking.isPending}
           >

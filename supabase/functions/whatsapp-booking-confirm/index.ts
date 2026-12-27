@@ -1,12 +1,13 @@
 // whatsapp-booking-confirm — sends a Meta-approved WhatsApp template to the
-// customer when their booking is confirmed, or when the PROVIDER cancels it.
+// customer when their booking is confirmed, when the PROVIDER cancels it, or when
+// the provider declines their pending request.
 //
-// ⚠ NAME IS A MISNOMER. This function now serves three message kinds, not just
+// ⚠ NAME IS A MISNOMER. This function now serves four message kinds, not just
 // confirmations. The slug is kept deliberately: renaming means redeploying under
 // a new name and updating every call site, and churning a working production
 // deployment is not worth the tidier label.
 //
-// CONTRACT:  POST { "booking_id": "<uuid>", "kind"?: "booking_confirm" | "booking_cancelled" }
+// CONTRACT:  POST { "booking_id": "<uuid>", "kind"?: "booking_confirm" | "booking_cancelled" | "booking_declined" }
 //            POST { "kind": "recurring_cancelled", "cancellation_id": "<uuid>" }
 //            → 200 { ok, result, ... }        ("kind" defaults to booking_confirm)
 //
@@ -28,19 +29,20 @@
 // FIVE INDEPENDENT GATES, in order. All must pass before a message is sent:
 //   1. Caller is authorized FOR THIS KIND (see MESSAGE_KINDS.allowCustomerCaller)
 //   2. bookings.status reads exactly the status this kind requires
-//   3. provider_profiles.whatsapp_confirm_enabled is true — ONE flag governs both
-//      kinds. Three switches for three message types is too many.
+//   3. provider_profiles.whatsapp_confirm_enabled is true — ONE flag governs
+//      every kind. A switch per message type is too many.
 //   4. The recipient is on WHATSAPP_CONFIRM_PHONES (unset = nobody)
 //   5. The UNIQUE index on whatsapp_send_log (booking_id, message_kind) has not
 //      already been claimed — the real ceiling: one message per booking PER KIND,
 //      ever. There is no rate cap and no automatic retry anywhere.
 //
-// WHY GATE 1 IS THE LOAD-BEARING ONE FOR CANCELLATIONS: `bookings` has no
-// cancelled_by or cancelled_at column, so a row cancelled by the provider is
-// byte-for-byte identical to one cancelled by the customer. Database state
-// CANNOT distinguish them. The caller's identity is the only signal, which is
-// why a customer may trigger their own confirmation but never a cancellation —
-// otherwise they could send themselves "your appointment was cancelled".
+// WHY GATE 1 IS THE LOAD-BEARING ONE FOR CANCELLATIONS AND DECLINES: `bookings`
+// has no cancelled_by or cancelled_at column, so a row cancelled by the
+// provider, declined by the provider or cancelled by the customer looks the
+// same: status='cancelled'. Database state CANNOT distinguish them. The caller's
+// identity is the only signal, which is why a customer may trigger their own
+// confirmation but never a cancellation or a decline — otherwise they could send
+// themselves "your appointment was cancelled".
 //
 // BEST-EFFORT: callers invoke this fire-and-forget. Nothing here can block,
 // delay or fail the booking itself — the booking is confirmed or cancelled
@@ -64,9 +66,9 @@ const corsHeaders = {
 };
 
 // ── Message kinds ────────────────────────────────────────────────────────────
-// All four templates are approved by Meta with an IDENTICAL 5-parameter body
+// The booking_* templates share an IDENTICAL 5-parameter body
 // ({{1}} customer, {{2}} business, {{3}} date, {{4}} time, {{5}} service) and no
-// buttons, which is what lets one send path serve both kinds.
+// buttons, which is what lets one send path serve them all.
 //
 // "booking_confirm_hebrow" is misspelled upstream; used verbatim because that is
 // the name Meta approved.
@@ -97,6 +99,22 @@ const MESSAGE_KINDS = {
     templates: {
       he: { name: "booking_cancelled_hebrew", languageCode: "he" },
       ar: { name: "booking_cancelled_arabic", languageCode: "ar" },
+    },
+  },
+  // The provider declined a PENDING request. The row ends at status='cancelled',
+  // exactly like a provider cancellation, so `kind` is the only signal telling
+  // the two apart. The app asks for this kind only after an update that moved
+  // the booking from 'pending' to 'cancelled' (useRejectBooking).
+  // Same five-parameter body as booking_confirm (see buildParams), no button.
+  booking_declined: {
+    requiredStatus: "cancelled",
+    // NEVER a customer: cancelling their own pending request also lands on
+    // 'cancelled', so they could send themselves a decline notice.
+    allowCustomerCaller: false,
+    wrongStatusReason: "NOT_CANCELLED",
+    templates: {
+      he: { name: "booking_declined_hebrew", languageCode: "he" },
+      ar: { name: "booking_declined_arabic", languageCode: "ar" },
     },
   },
   // A provider cancelling several bookings of a recurring series in one action.
@@ -142,8 +160,8 @@ interface SeriesCancellation {
 
 /**
  * The template body parameters, per kind, in the order Meta approved them.
- * booking_confirm and booking_cancelled return exactly the array they always
- * did; recurring_cancelled has its own four.
+ * Every booking_* kind returns the same five; recurring_cancelled has its own
+ * four.
  */
 function buildParams(
   kind: MessageKind,
@@ -692,6 +710,7 @@ Deno.serve(async (req) => {
     // "not pending" would wrongly admit a completed booking.
     //   booking_confirm   -> 'confirmed'
     //   booking_cancelled -> 'cancelled'
+    //   booking_declined  -> 'cancelled'
     // No ledger row: a pending booking may legitimately be approved later, and a
     // confirmed one may later be cancelled — each then earns its own message.
     if (booking.status !== kindConfig.requiredStatus) {

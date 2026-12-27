@@ -11,12 +11,12 @@ import type { ReactNode } from "react";
  * list keeps showing what was true when the dashboard loaded.
  */
 
-// Every query chain resolves to "nothing found, no error".
+// Every query chain resolves to one row, no error (reject needs a changed row).
 const chain = (): unknown =>
   new Proxy(function () {}, {
     get: (_t, prop) =>
       prop === "then"
-        ? (resolve: (v: { data: null; error: null }) => unknown) => resolve({ data: null, error: null })
+        ? (resolve: (v: { data: { id: string }[]; error: null }) => unknown) => resolve({ data: [{ id: "b1" }], error: null })
         : chain,
     apply: () => chain(),
   });
@@ -27,6 +27,7 @@ vi.mock("@/lib/whatsappConfirm", () => ({
   notifyBookingConfirmed: vi.fn(),
   notifyBookingCancelled: vi.fn(),
   notifyBookingsCancelled: vi.fn(),
+  notifyBookingDeclined: vi.fn(),
 }));
 
 const hooks = await import("./useProviderBookings");

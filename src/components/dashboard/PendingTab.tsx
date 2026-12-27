@@ -6,7 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { useLang } from "@/contexts/LangContext";
-import { useProviderPendingBookings, useApproveBooking, useRejectBooking, usePendingCount, type EnrichedBooking } from "@/hooks/useProviderBookings";
+import { useProviderPendingBookings, useApproveBooking, useRejectBooking, usePendingCount, BookingAlreadyHandledError, type EnrichedBooking } from "@/hooks/useProviderBookings";
 import { useProviderProfile } from "@/hooks/useProviderProfile";
 import { DEFAULT_DEPOSIT_TEMPLATE } from "@/components/dashboard/BusinessProfileTab";
 
@@ -215,7 +215,7 @@ function PendingCard({ booking, index, depositTemplate, depositEnabled, business
           className="flex-1 text-xs h-9 text-red-600 border-red-200 bg-white hover:bg-red-50"
           onClick={() => rejectBooking.mutate(booking.id, {
             onSuccess: () => toast.success(t("reRejected")),
-            onError: () => toast.error(t("reRejectError")),
+            onError: (err) => toast.error(t(err instanceof BookingAlreadyHandledError ? "reAlreadyHandled" : "reRejectError")),
           })}
           disabled={approveBooking.isPending || rejectBooking.isPending}
         >
