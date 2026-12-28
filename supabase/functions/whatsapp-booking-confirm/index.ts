@@ -886,7 +886,12 @@ Deno.serve(async (req) => {
     if (move) {
       const skip = (reason: string) => json(200, { ok: true, result: "skipped", reason });
       if (move.old_date === booking.booking_date && move.old_time === bookingTime) return skip("SAME_TIME");
-      if (`${booking.booking_date} ${bookingTime}` <= israelNow()) return skip("TIME_PASSED");
+      // A declined move is still news while EITHER time is ahead: the requested
+      // one, or the original one the customer might otherwise turn up for.
+      const now = israelNow();
+      const currentPassed = `${booking.booking_date} ${bookingTime}` <= now;
+      const originalPassed = `${move.old_date} ${move.old_time}` <= now;
+      if (currentPassed && (messageKind !== "booking_declined" || originalPassed)) return skip("TIME_PASSED");
     }
 
     // What is really sent, and the key it is claimed under.

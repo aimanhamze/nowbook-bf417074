@@ -377,6 +377,25 @@ test("a new time that has passed sends nothing", async () => {
   nothing();
 });
 
+test("e: sent while either time is ahead, not when both have passed", async () => {
+  const past = "2020-01-01";
+  const cases: Array<[string, string, boolean]> = [
+    // requested, original, sent
+    [past, "2099-12-29", true],
+    [past, "2019-12-31", false],
+    [D, "2099-12-29", true],
+    [D, past, true],
+  ];
+  for (const [date, old_date, sent] of cases) {
+    reset({ status: "cancelled", date, moves: [toPending("m1", "09:00", "10:30", { old_date, new_date: date })] });
+    const { body } = await event("booking_declined");
+    assertEquals([date, old_date, body.result, body.reason], [date, old_date, sent ? "sent" : "skipped", sent ? undefined : "TIME_PASSED"]);
+    if (!sent) { nothing(); continue; }
+    const show = (d: string) => d.split("-").reverse().join("/");
+    assertEquals(sends, [payload("booking_move_declined_hebrew", "he", seven([show(date), "10:30"], [show(old_date), "09:00"]))]);
+  }
+});
+
 test("passed is measured in Israel time, to the minute", async () => {
   const at = (ms: number) => new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Asia/Jerusalem", dateStyle: "short", timeStyle: "short",
