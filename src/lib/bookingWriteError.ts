@@ -63,3 +63,11 @@ export function bookingRefusalMessageKey(
   }
   return kind === "group-full" ? "bookingCapacityFullError" : "walkInSlotTaken";
 }
+
+/** The booking was no longer confirmed, so moving it changed nothing. */
+export class BookingChangedError extends Error {
+  constructor() {
+    super("BOOKING_CHANGED");
+    this.name = "BookingChangedError";
+  }
+}

@@ -28,6 +28,7 @@ vi.mock("@/lib/whatsappConfirm", () => ({
   notifyBookingCancelled: vi.fn(),
   notifyBookingsCancelled: vi.fn(),
   notifyBookingDeclined: vi.fn(),
+  notifyBookingRescheduled: vi.fn(),
 }));
 
 const hooks = await import("./useProviderBookings");

@@ -48,7 +48,7 @@ import { normalizeBookingTime } from "@/lib/bookingTime";
 import { useRescheduleBooking, type EnrichedBooking } from "@/hooks/useProviderBookings";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
-import { bookingRefusalMessageKey, classifyBookingWriteError } from "@/lib/bookingWriteError";
+import { BookingChangedError, bookingRefusalMessageKey, classifyBookingWriteError } from "@/lib/bookingWriteError";
 import { BranchSuffix } from "@/components/branch/BranchSuffix";
 import { useTypedTimeCheck } from "@/hooks/useTypedTimeCheck";
 import { TypedTimeOverlapNote } from "@/components/dashboard/TypedTimeOverlapNote";
@@ -284,6 +284,13 @@ export function RescheduleSheet({ booking, trigger }: { booking: EnrichedBooking
           setOpen(false);
         },
         onError: (err: unknown) => {
+          // Cancelled or changed elsewhere: nothing left to move here. The hook
+          // has already refreshed the lists.
+          if (err instanceof BookingChangedError) {
+            toast.error(t("rescheduleBookingChanged"));
+            setOpen(false);
+            return;
+          }
           // prevent_booking_conflicts refused the new time (its error names
           // differ between PROD's body and the repo's; the helper knows both).
           // Say so and re-read the busy slots so the grid is current. The sheet

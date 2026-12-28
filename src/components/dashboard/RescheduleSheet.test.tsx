@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { BookingChangedError } from "@/lib/bookingWriteError";
 import type { EnrichedBooking } from "@/hooks/useProviderBookings";
 
 /**
@@ -80,6 +81,7 @@ vi.mock("framer-motion", () => {
   };
 });
 
+const { toast } = await import("sonner");
 const { RescheduleSheet } = await import("./RescheduleSheet");
 
 /** The booking being moved: today 14:15–14:45, no staff member. */
@@ -201,6 +203,26 @@ describe("RescheduleSheet — a typed time that overlaps a booking", () => {
     await waitFor(() => expect(note()).toBeTruthy());
     type("16:10"); // a booking with no staff member: another lane
     expect(note()).toBeNull();
+  });
+});
+
+describe("RescheduleSheet — a refused move", () => {
+  it.each([
+    ["changed elsewhere", new BookingChangedError(), "rescheduleBookingChanged", true],
+    ["time taken", { code: "23505", message: "BOOKING_CONFLICT" }, null, false],
+    ["anything else", new Error("boom"), "walkInFailed", false],
+  ])("%s: its own message", async (_name, err, key, closes) => {
+    vi.mocked(toast.error).mockClear();
+    openSheet();
+    toTypedTime();
+    type("11:00");
+    fireEvent.click(confirmButton());
+    act(() => mutate.mock.calls[0][1].onError(err));
+    const shown = vi.mocked(toast.error).mock.calls.map((c) => c[0]);
+    expect(shown).toHaveLength(1);
+    if (key) expect(shown[0]).toBe(key);
+    else expect(["walkInFailed", "rescheduleBookingChanged"]).not.toContain(shown[0]);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "confirmReschedule" }) === null).toBe(closes));
   });
 });
 

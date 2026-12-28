@@ -15,12 +15,16 @@
  *
  * Safe to call more than once for the same booking — a unique index on
  * (booking_id, message_kind) means the second call sends nothing.
+ *
+ * After a customer's move that needed approval, the function itself turns a
+ * confirmation into "your appointment was moved", and a decline into "your
+ * move was declined". Callers do not choose between them.
  */
 
 import { supabase } from "@/integrations/supabase/client";
 
 /** Message kinds the Edge Function serves. Mirrors MESSAGE_KINDS there. */
-type MessageKind = "booking_confirm" | "booking_cancelled" | "booking_declined";
+type MessageKind = "booking_confirm" | "booking_cancelled" | "booking_declined" | "booking_rescheduled";
 
 /**
  * Awaitable form. Resolves on success AND on every failure — it never rejects,
@@ -77,6 +81,16 @@ export function notifyBookingCancelled(bookingId: string): void {
  */
 export function notifyBookingDeclined(bookingId: string): void {
   invokeWhatsApp(bookingId, "booking_declined");
+}
+
+/**
+ * Call right after a move that left the booking CONFIRMED: the provider's, or
+ * the customer's own where no approval is needed. Never while a move waits for
+ * approval. The Edge Function reads the old and new time from booking_moves,
+ * sends once per move, and refuses anyone who did not make it.
+ */
+export function notifyBookingRescheduled(bookingId: string): void {
+  invokeWhatsApp(bookingId, "booking_rescheduled");
 }
 
 /**

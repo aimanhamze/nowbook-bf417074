@@ -1,13 +1,13 @@
 // whatsapp-booking-confirm — sends a Meta-approved WhatsApp template to the
-// customer when their booking is confirmed, when the PROVIDER cancels it, or when
-// the provider declines their pending request.
+// customer when their booking is confirmed or moved, when the PROVIDER cancels it,
+// or when the provider declines their pending request.
 //
-// ⚠ NAME IS A MISNOMER. This function now serves four message kinds, not just
+// ⚠ NAME IS A MISNOMER. This function serves several message kinds, not just
 // confirmations. The slug is kept deliberately: renaming means redeploying under
 // a new name and updating every call site, and churning a working production
 // deployment is not worth the tidier label.
 //
-// CONTRACT:  POST { "booking_id": "<uuid>", "kind"?: "booking_confirm" | "booking_cancelled" | "booking_declined" }
+// CONTRACT:  POST { "booking_id": "<uuid>", "kind"?: "booking_confirm" | "booking_cancelled" | "booking_declined" | "booking_rescheduled" }
 //            POST { "kind": "recurring_cancelled", "cancellation_id": "<uuid>" }
 //            → 200 { ok, result, ... }        ("kind" defaults to booking_confirm)
 //
@@ -17,6 +17,16 @@
 // first date and the count all come from that row, never from the browser. It
 // runs through every gate below unchanged, against that first booking, and is
 // logged once in whatsapp_send_log as (first_booking_id, recurring_cancelled).
+//
+// MOVED APPOINTMENTS. `kind` names the EVENT; what the customer is told is
+// decided here from booking_moves (written by a trigger, one row per real move):
+//   booking_rescheduled                          → "moved", for the latest move
+//   booking_confirm, after a customer's move sent
+//     a confirmed booking back to pending        → "moved" INSTEAD of confirmed
+//   booking_declined, same history               → "move declined" INSTEAD
+// Those messages are logged as "<kind>:<move id>", so the unique index allows
+// one per move rather than one per booking. The move id is never taken from the
+// caller. See resolveMove.
 //
 // Besides the booking id, the ONLY thing the body may carry is `kind`, which
 // selects among the server-side constants in MESSAGE_KINDS below. Every value
@@ -117,6 +127,21 @@ const MESSAGE_KINDS = {
       ar: { name: "booking_declined_arabic", languageCode: "ar" },
     },
   },
+  // The appointment's date or time changed while it stayed confirmed: moved by
+  // the provider, or by the customer where no approval is needed. A customer's
+  // move that needs approval leaves the booking 'pending', which gate 2 skips.
+  // Seven-parameter body (see buildMoveParams), no button.
+  booking_rescheduled: {
+    requiredStatus: "confirmed",
+    // Not a plain "yes" for customers: only the one who made THIS move, and only
+    // MAX_CUSTOMER_MOVE_MESSAGES a day. Gate 1 checks that against the move.
+    allowCustomerCaller: false,
+    wrongStatusReason: "NOT_CONFIRMED",
+    templates: {
+      he: { name: "booking_rescheduled_hebrew", languageCode: "he" },
+      ar: { name: "booking_rescheduled_arabic", languageCode: "ar" },
+    },
+  },
   // A provider cancelling several bookings of a recurring series in one action.
   // Approved by Meta with a FOUR-parameter body and no button:
   //   {{1}} customer  {{2}} business  {{3}} first cancelled date DD/MM/YYYY
@@ -135,6 +160,26 @@ const MESSAGE_KINDS = {
 
 type MessageKind = keyof typeof MESSAGE_KINDS;
 type LanguageKey = keyof typeof MESSAGE_KINDS["booking_confirm"]["templates"];
+
+/**
+ * The provider declined a customer's MOVE of a confirmed appointment. Not in
+ * MESSAGE_KINDS on purpose: no caller can ask for it, it is only ever chosen
+ * here, in place of booking_declined. Same seven-parameter body, no button.
+ */
+const MOVE_DECLINED_TEMPLATES = {
+  he: { name: "booking_move_declined_hebrew", languageCode: "he" },
+  ar: { name: "booking_move_declined_arabic", languageCode: "ar" },
+} as const;
+
+/** "Moved" messages a customer's own moves may cause, per booking in 24 hours. */
+const MAX_CUSTOMER_MOVE_MESSAGES = 5;
+
+/**
+ * booking_rescheduled is sent right after the move. An older move is not what
+ * the caller just did: re-saving the same time records no move, and must not
+ * announce the previous one.
+ */
+const MOVE_EVENT_MAX_AGE_MS = 10 * 60 * 1000;
 
 /** Unknown/absent kind defaults to booking_confirm, preserving the old contract. */
 function isMessageKind(value: unknown): value is MessageKind {
@@ -179,6 +224,77 @@ function buildParams(
     return [v.customerName, v.businessName, v.seriesDateText ?? "", String(v.seriesCount ?? "")];
   }
   return [v.customerName, v.businessName, v.dateText, v.timeText, v.serviceName];
+}
+
+/** One row of booking_moves. */
+interface BookingMove {
+  id: string;
+  old_date: string;
+  old_time: string;
+  new_date: string;
+  new_time: string;
+  old_status: string;
+  new_status: string;
+  moved_by: string | null;
+  created_at: string;
+}
+
+/**
+ * The move an event is about, or null.
+ *   booking_rescheduled        the booking's latest move, whatever it was.
+ *   booking_confirm / _declined the latest one that took a CONFIRMED booking to
+ *                              pending: its old side is the appointment the
+ *                              customer had, even if they moved again meanwhile.
+ */
+async function resolveMove(admin: Admin, bookingId: string, kind: MessageKind): Promise<BookingMove | null> {
+  let query = admin
+    .from("booking_moves")
+    .select("id, old_date, old_time, new_date, new_time, old_status, new_status, moved_by, created_at")
+    .eq("booking_id", bookingId);
+  if (kind !== "booking_rescheduled") {
+    query = query.eq("old_status", "confirmed").eq("new_status", "pending");
+  }
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(1);
+  if (error) throw error;
+  return (data?.[0] as BookingMove | undefined) ?? null;
+}
+
+/**
+ * How many "moved" messages this customer's own moves of this booking caused in
+ * the last 24 hours. The provider's moves and approvals do not count.
+ */
+async function countCustomerMoveMessages(admin: Admin, bookingId: string, customerId: string): Promise<number> {
+  const [moves, messages] = await Promise.all([
+    admin.from("booking_moves").select("id")
+      .eq("booking_id", bookingId).eq("moved_by", customerId).eq("new_status", "confirmed"),
+    admin.from("whatsapp_send_log").select("message_kind")
+      .eq("booking_id", bookingId).neq("status", "skipped")
+      .gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()),
+  ]);
+  if (moves.error) throw moves.error;
+  if (messages.error) throw messages.error;
+  const own = new Set((moves.data ?? []).map((m: { id: string }) => `booking_rescheduled:${m.id}`));
+  return (messages.data ?? []).filter((r: { message_kind: string }) => own.has(r.message_kind)).length;
+}
+
+/** Now in Israel as "YYYY-MM-DD HH:MM", comparable with a booking's own values. */
+function israelNow(): string {
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Jerusalem",
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  }).format(new Date());
+}
+
+/**
+ * The seven parameters both move templates share, in Meta's order. A and B are
+ * old → new for "moved", requested → original for "move declined".
+ */
+function buildMoveParams(
+  v: { customerName: string; businessName: string; serviceName: string },
+  a: { dateText: string; timeText: string },
+  b: { dateText: string; timeText: string },
+): string[] {
+  return [v.customerName, v.businessName, v.serviceName, a.dateText, a.timeText, b.dateText, b.timeText];
 }
 
 function json(status: number, body: unknown): Response {
@@ -490,7 +606,7 @@ async function sendTemplate(
 async function logSkip(
   admin: Admin,
   bookingId: string,
-  messageKind: MessageKind,
+  messageKind: string,
   providerId: string | null,
   errorCode: string,
   phoneDigits: string | null,
@@ -654,6 +770,26 @@ Deno.serve(async (req) => {
       return reject("cancellation_provider_mismatch", 400, { error: "Cancellation does not match booking" });
     }
 
+    // ── The move this event is about, if any ─────────────────────────────────
+    // Read AFTER the booking, so a move that lands in between shows up as a
+    // mismatch below instead of a message with an outdated time.
+    let move: BookingMove | null = null;
+    if (messageKind === "booking_rescheduled") {
+      move = await resolveMove(admin, bookingId, messageKind);
+    } else if (messageKind === "booking_confirm" || messageKind === "booking_declined") {
+      try {
+        move = await resolveMove(admin, bookingId, messageKind);
+      } catch (err) {
+        // These two worked before booking_moves existed and must not depend on
+        // it: without the move, the normal message is still true.
+        console.error("whatsapp-booking-confirm: move lookup failed, sending the normal message", {
+          booking_id: bookingId,
+          kind: messageKind,
+          reason: (err as { message?: string } | null)?.message ?? String(err),
+        });
+      }
+    }
+
     // ── GATE 1: authorization, per kind ──────────────────────────────────────
     // The provider who owns the booking and admins may trigger any kind. The
     // booking's own customer may trigger ONLY kinds with allowCustomerCaller.
@@ -667,7 +803,10 @@ Deno.serve(async (req) => {
       (booking.user_id !== null && booking.user_id === callerId) ||
       (booking.linked_user_id !== null && booking.linked_user_id === callerId);
 
-    let authorized = kindConfig.allowCustomerCaller && isOwnCustomer;
+    // A customer's own move: they own the booking AND made this very move.
+    const isOwnMove = messageKind === "booking_rescheduled" && isOwnCustomer && move?.moved_by === callerId;
+
+    let authorized = (kindConfig.allowCustomerCaller && isOwnCustomer) || isOwnMove;
 
     if (!authorized) {
       const { data: ownedProvider } = await admin
@@ -687,6 +826,12 @@ Deno.serve(async (req) => {
         .eq("role", "admin")
         .maybeSingle();
       authorized = !!adminRole;
+    }
+
+    // The reverse: a customer's move is announced only by that customer's call.
+    if (messageKind === "booking_rescheduled" && !isOwnMove && move?.moved_by &&
+        (move.moved_by === booking.user_id || move.moved_by === booking.linked_user_id)) {
+      authorized = false;
     }
 
     if (!authorized) {
@@ -720,6 +865,36 @@ Deno.serve(async (req) => {
         reason: kindConfig.wrongStatusReason,
       });
     }
+
+    // ── Moves: is there still something true to say? ─────────────────────────
+    // No ledger row for any of these: nothing was attempted.
+    const bookingTime = (booking.booking_time ?? "").trim().slice(0, 5);
+    if (messageKind === "booking_rescheduled") {
+      const skip = (reason: string) => json(200, { ok: true, result: "skipped", reason });
+      if (!move || move.old_status !== "confirmed" || move.new_status !== "confirmed" ||
+          Date.now() - new Date(move.created_at).getTime() > MOVE_EVENT_MAX_AGE_MS) {
+        return skip("NO_RECENT_MOVE");
+      }
+      // The booking moved again between the two reads. That move has its own call.
+      if (move.new_date !== booking.booking_date || move.new_time !== bookingTime) {
+        return skip("MOVE_SUPERSEDED");
+      }
+      if (isOwnMove && await countCustomerMoveMessages(admin, bookingId, callerId) >= MAX_CUSTOMER_MOVE_MESSAGES) {
+        return skip("MOVE_LIMIT");
+      }
+    }
+    if (move) {
+      const skip = (reason: string) => json(200, { ok: true, result: "skipped", reason });
+      if (move.old_date === booking.booking_date && move.old_time === bookingTime) return skip("SAME_TIME");
+      if (`${booking.booking_date} ${bookingTime}` <= israelNow()) return skip("TIME_PASSED");
+    }
+
+    // What is really sent, and the key it is claimed under.
+    const isMoveDeclined = move !== null && messageKind === "booking_declined";
+    const ledgerKind: string = !move
+      ? messageKind
+      : `${isMoveDeclined ? "booking_move_declined" : "booking_rescheduled"}:${move.id}`;
+    kindForLog = ledgerKind;
 
     // Walk-ins receive template messages ONLY when the provider recorded, at
     // booking time, that the customer agreed (bookings.whatsapp_consent). Meta
@@ -756,7 +931,11 @@ Deno.serve(async (req) => {
     // fallback covers only an unexpected value.
     const langKey: LanguageKey =
       provider.whatsapp_message_language === "ar" ? "ar" : "he";
-    const template = kindConfig.templates[langKey];
+    const template = isMoveDeclined
+      ? MOVE_DECLINED_TEMPLATES[langKey]
+      : move
+      ? MESSAGE_KINDS.booking_rescheduled.templates[langKey]
+      : kindConfig.templates[langKey];
 
     // ── Recipient ────────────────────────────────────────────────────────────
     // auth.users.phone is the canonical, OTP-VERIFIED number; profiles.phone is
@@ -820,7 +999,7 @@ Deno.serve(async (req) => {
       : toSendPulsePhone(rawPhone);
     if (!phoneDigits) {
       const skipReason = isWalkIn ? "WALKIN_INVALID_PHONE" : "INVALID_PHONE";
-      await logSkip(admin, bookingId, messageKind, provider.id, skipReason, null);
+      await logSkip(admin, bookingId, ledgerKind, provider.id, skipReason, null);
       return json(200, { ok: true, result: "skipped", reason: skipReason });
     }
 
@@ -851,7 +1030,7 @@ Deno.serve(async (req) => {
       customerName = (customerProfile?.display_name ?? "").trim();
     }
     if (!customerName) {
-      await logSkip(admin, bookingId, messageKind, provider.id, "NO_NAME", phoneDigits);
+      await logSkip(admin, bookingId, ledgerKind, provider.id, "NO_NAME", phoneDigits);
       return json(200, { ok: true, result: "skipped", reason: "NO_NAME" });
     }
 
@@ -892,7 +1071,7 @@ Deno.serve(async (req) => {
     // recurring_cancelled carries no service parameter, so a missing service
     // must not block it.
     if (!serviceName && messageKind !== "recurring_cancelled") {
-      await logSkip(admin, bookingId, messageKind, provider.id, "NO_SERVICE", phoneDigits);
+      await logSkip(admin, bookingId, ledgerKind, provider.id, "NO_SERVICE", phoneDigits);
       return json(200, { ok: true, result: "skipped", reason: "NO_SERVICE" });
     }
 
@@ -900,15 +1079,17 @@ Deno.serve(async (req) => {
     const timeText = formatBookingTime(booking.booking_time);
     const seriesDateText = seriesCancellation ? formatBookingDate(seriesCancellation.first_date) : null;
     const seriesCount = seriesCancellation ? seriesCancellation.cancelled_count : null;
-    if (!dateText || !timeText ||
+    const moveDateText = move ? formatBookingDate(move.old_date) : null;
+    const moveTimeText = move ? formatBookingTime(move.old_time) : null;
+    if (!dateText || !timeText || (move && (!moveDateText || !moveTimeText)) ||
         (seriesCancellation && (!seriesDateText || !Number.isInteger(seriesCount) || seriesCount! < 1))) {
-      await logSkip(admin, bookingId, messageKind, provider.id, "BAD_DATETIME", phoneDigits);
+      await logSkip(admin, bookingId, ledgerKind, provider.id, "BAD_DATETIME", phoneDigits);
       return json(200, { ok: true, result: "skipped", reason: "BAD_DATETIME" });
     }
 
     const businessName = (provider.business_name ?? "").trim();
     if (!businessName) {
-      await logSkip(admin, bookingId, messageKind, provider.id, "NO_BUSINESS_NAME", phoneDigits);
+      await logSkip(admin, bookingId, ledgerKind, provider.id, "NO_BUSINESS_NAME", phoneDigits);
       return json(200, { ok: true, result: "skipped", reason: "NO_BUSINESS_NAME" });
     }
 
@@ -921,7 +1102,7 @@ Deno.serve(async (req) => {
       .from("whatsapp_send_log")
       .insert({
         booking_id: bookingId,
-        message_kind: messageKind,
+        message_kind: ledgerKind,
         provider_id: provider.id,
         phone_digits: phoneDigits,
         template_name: template.name,
@@ -940,19 +1121,47 @@ Deno.serve(async (req) => {
     claimId = claim.id;
 
     // ── Send ─────────────────────────────────────────────────────────────────
-    const params = buildParams(messageKind, {
-      customerName,
-      businessName,
-      dateText,
-      timeText,
-      serviceName,
-      seriesDateText,
-      seriesCount,
-    });
+    let params: string[];
+    if (move) {
+      const current = { dateText, timeText };
+      const before = { dateText: moveDateText!, timeText: moveTimeText! };
+      const who = { customerName, businessName, serviceName };
+      params = isMoveDeclined
+        ? buildMoveParams(who, current, before) // requested → original
+        : buildMoveParams(who, before, current); // old → new
+    } else {
+      params = buildParams(messageKind, {
+        customerName,
+        businessName,
+        dateText,
+        timeText,
+        serviceName,
+        seriesDateText,
+        seriesCount,
+      });
+    }
 
     let sent: SendResult;
     try {
       const accessToken = await getAccessToken();
+      if (move) {
+        // Last look before it leaves: a second move or a cancellation since the
+        // first read would make this message wrong. Each has its own message.
+        const { data: latest, error: latestError } = await admin
+          .from("bookings")
+          .select("status, booking_date, booking_time")
+          .eq("id", bookingId)
+          .maybeSingle();
+        if (latestError) throw latestError;
+        if (!latest || latest.status !== booking.status ||
+            latest.booking_date !== booking.booking_date || latest.booking_time !== booking.booking_time) {
+          await admin
+            .from("whatsapp_send_log")
+            .update({ status: "skipped", error_code: "MOVE_SUPERSEDED", updated_at: new Date().toISOString() })
+            .eq("id", claim.id);
+          return json(200, { ok: true, result: "skipped", reason: "MOVE_SUPERSEDED" });
+        }
+      }
       sent = await sendTemplate(accessToken, phoneDigits, template, params);
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
@@ -962,7 +1171,7 @@ Deno.serve(async (req) => {
         .eq("id", claim.id);
       console.error("whatsapp-booking-confirm: send threw", {
         booking_id: bookingId,
-        kind: messageKind,
+        kind: ledgerKind,
         phone: maskPhone(phoneDigits),
         reason,
       });
@@ -980,7 +1189,7 @@ Deno.serve(async (req) => {
         .eq("id", claim.id);
       console.error("whatsapp-booking-confirm: send rejected", {
         booking_id: bookingId,
-        kind: messageKind,
+        kind: ledgerKind,
         phone: maskPhone(phoneDigits),
         http_status: sent.status,
         reason: sent.reason,
@@ -1007,7 +1216,7 @@ Deno.serve(async (req) => {
 
     console.log("whatsapp-booking-confirm: sent", {
       booking_id: bookingId,
-      kind: messageKind,
+      kind: ledgerKind,
       provider_id: provider.id,
       phone: maskPhone(phoneDigits),
       language: template.languageCode,

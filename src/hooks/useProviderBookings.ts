@@ -11,7 +11,9 @@ import {
   notifyBookingCancelled,
   notifyBookingsCancelled,
   notifyBookingDeclined,
+  notifyBookingRescheduled,
 } from "@/lib/whatsappConfirm";
+import { BookingChangedError } from "@/lib/bookingWriteError";
 
 export interface EnrichedBooking {
   id: string;
@@ -727,7 +729,7 @@ export function useRescheduleBooking() {
     mutationFn: async ({ bookingId, newDate, newTime }: { bookingId: string; newDate: string; newTime: string }) => {
       const { data: booking } = await supabase
         .from("bookings")
-        .select("user_id, provider_id")
+        .select("user_id, provider_id, booking_date, booking_time")
         .eq("id", bookingId)
         .single();
 
@@ -736,11 +738,24 @@ export function useRescheduleBooking() {
       // keeps them confirmed (per spec) and never alters a booking's state. The
       // prevent_booking_conflicts trigger validates the new slot and raises on
       // overlap (surfaced to the caller as a "slot taken" error).
-      const { error } = await supabase
+      //
+      // Only a booking that is STILL confirmed can be moved: this screen may be
+      // old, and the booking cancelled meanwhile. .select() shows whether a row
+      // changed — a zero-row update is not an error.
+      const { data: moved, error } = await supabase
         .from("bookings")
         .update({ booking_date: newDate, booking_time: newTime })
-        .eq("id", bookingId);
+        .eq("id", bookingId)
+        .eq("status", "confirmed")
+        .select("id");
       if (error) throw error;
+      if (!moved || moved.length === 0) throw new BookingChangedError();
+
+      // WhatsApp, never awaited: a messaging failure cannot fail the move.
+      // Saving the same time again is not a move.
+      if (booking?.booking_date !== newDate || booking?.booking_time?.slice(0, 5) !== newTime) {
+        notifyBookingRescheduled(bookingId);
+      }
 
       // Notify the customer. Walk-in bookings (user_id NULL) have no account to
       // notify — skip, exactly like the walk-in create flow.
@@ -759,6 +774,12 @@ export function useRescheduleBooking() {
           type: "booking_confirmed",
         });
       }
+    },
+    onError: (err) => {
+      // It changed elsewhere: refresh what this screen shows.
+      if (!(err instanceof BookingChangedError)) return;
+      queryClient.invalidateQueries({ queryKey: ["provider-bookings-enriched"] });
+      queryClient.invalidateQueries({ queryKey: ["provider-bookings-public"] });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["provider-bookings-enriched"] });

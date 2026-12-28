@@ -18,7 +18,7 @@ import { BookingMonthCalendar } from "@/components/booking/BookingMonthCalendar"
 import { BackArrow } from "@/components/ui/directional-icon";
 import { cn } from "@/lib/utils";
 import { bookingDuration } from "@/lib/bookingDuration";
-import { bookingRefusalMessageKey, classifyBookingWriteError } from "@/lib/bookingWriteError";
+import { BookingChangedError, bookingRefusalMessageKey, classifyBookingWriteError } from "@/lib/bookingWriteError";
 import { useLang } from "@/contexts/LangContext";
 import { useRealAvailability } from "@/hooks/useAllProviders";
 import { supabase } from "@/integrations/supabase/client";
@@ -27,6 +27,7 @@ import type { Provider } from "@/lib/mock-data";
 import { toast } from "sonner";
 import { useLiveSessionGuard } from "@/hooks/useLiveSessionGuard";
 import { SessionHandledError, isUnauthenticatedWriteError } from "@/lib/liveSession";
+import { notifyBookingRescheduled } from "@/lib/whatsappConfirm";
 
 const SPRING = { duration: 0.5, ease: [0.16, 1, 0.3, 1] } as const;
 
@@ -119,13 +120,16 @@ export function CustomerRescheduleSheet({
       if (!(await ensureLiveSession())) throw new SessionHandledError();
 
       // The trigger may flip status to 'pending' (provider requires approval),
-      // so read it back rather than assume.
+      // so read it back rather than assume. Only a booking that is still
+      // confirmed can be moved (the trigger's own rule): when this screen is old
+      // and it no longer is, no row changes and data is null.
       const { data, error, status } = await supabase
         .from("bookings")
         .update({ booking_date: newDate, booking_time: newTime })
         .eq("id", booking.id)
+        .eq("status", "confirmed")
         .select("status")
-        .single();
+        .maybeSingle();
       if (error) {
         if (isUnauthenticatedWriteError(error, status)) {
           await endDeadSession();
@@ -133,10 +137,15 @@ export function CustomerRescheduleSheet({
         }
         throw error;
       }
-      const pending = data?.status === "pending";
+      if (!data) throw new BookingChangedError();
+      const pending = data.status === "pending";
 
-      // Bell rows only -- no WhatsApp/push for reschedule yet. Best-effort: the
-      // move is already committed, so a failed notification never fails it.
+      // WhatsApp only once the new time is final; while the provider still has
+      // to approve, their answer sends it. Never awaited.
+      if (!pending) notifyBookingRescheduled(booking.id);
+
+      // Bell rows. Best-effort: the move is already committed, so a failed
+      // notification never fails it.
       try {
         const { data: { user } } = await supabase.auth.getUser();
         if (user) {
@@ -178,6 +187,13 @@ export function CustomerRescheduleSheet({
     },
     onError: (err: unknown) => {
       if (err instanceof SessionHandledError) return;
+      if (err instanceof BookingChangedError) {
+        toast.error(t("rescheduleBookingChanged"));
+        queryClient.invalidateQueries({ queryKey: ["bookings"] });
+        queryClient.invalidateQueries({ queryKey: ["provider-bookings-public"] });
+        setOpen(false);
+        return;
+      }
       const msg = err instanceof Error ? err.message : (err as { message?: string })?.message ?? "";
       const kind = classifyBookingWriteError(err);
       if (kind !== "other") {
